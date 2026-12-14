@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from voxlib import Model, hx, write_scene, write_vox, scene_object  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-HS = 0.06          # 1 воксель героя = 6 см: человек ~28 вокселей ≈ 1.7 м
+HS = 0.07          # 1 воксель героя = 7 см: человек ~24 вокселя ≈ 1.7 м
 SHADE = 0.085
 
 SLOTS = ["skin", "hair", "eye", "cloth1", "cloth2", "leather", "metal",
@@ -45,10 +45,10 @@ PRESETS = {
 
 # Пропорции: ширины нечётные, ось симметрии x = 0, модель смотрит в −y.
 RACES = {
-    "human": dict(label="Человек", leg=5, torso=10, waist=9, chest=11, legw=3, ears="human"),
-    "elf": dict(label="Эльф", leg=6, torso=10, waist=7, chest=9, legw=3, ears="elf"),
-    "dwarf": dict(label="Дворф", leg=3, torso=9, waist=11, chest=13, legw=4, ears="human", nose="big"),
-    "orc": dict(label="Орк", leg=5, torso=11, waist=11, chest=13, legw=4, ears="orc", face="orc", sink=1),
+    "human": dict(label="Человек", leg=4, torso=8, waist=9, chest=11, legw=3, ears="human"),
+    "elf": dict(label="Эльф", leg=5, torso=8, waist=7, chest=9, legw=3, ears="elf"),
+    "dwarf": dict(label="Дворф", leg=2, torso=8, waist=11, chest=13, legw=4, ears="human", nose="big"),
+    "orc": dict(label="Орк", leg=4, torso=9, waist=11, chest=13, legw=4, ears="orc", face="orc", sink=1),
 }
 SEXES = {"m": "Мужской", "f": "Женский"}
 OUTFITS = {"wanderer": "Странник", "mercenary": "Наёмник", "guard": "Латник"}
@@ -112,9 +112,8 @@ def dims(race, sex):
     R = dict(RACES[race])
     if sex == "f":
         R["waist"] = max(7, R["waist"] - 2)
-        R["chest"] = max(9, R["chest"] - 2)
     R["race"], R["sex"] = race, sex
-    R["hip"] = 3 + R["leg"]                         # низ торса
+    R["hip"] = 2 + R["leg"]                         # низ торса (сапоги 2 вокселя)
     R["top"] = R["hip"] + R["torso"] - 1            # верх торса
     R["z0"] = R["top"] + 1 - R.get("sink", 0)       # низ головы
     R["ez"] = R["z0"] + 4                           # ряд глаз
@@ -124,7 +123,7 @@ def dims(race, sex):
 
 
 # ---------------------------------------------------------------- тело и одежда
-def base_body(R, m, leg_slot, leg_sh, torso_slot, torso_sh, boot_slot, boot_sh, boot_top=2,
+def base_body(R, m, leg_slot, leg_sh, torso_slot, torso_sh, boot_slot, boot_sh, boot_top=1,
               torso_j=0.0, torso_shf=None):
     lw, hip, top, c, w = R["legw"], R["hip"], R["top"], R["c"], R["w"]
     # ступни/сапоги: носок вперёд, подошва темнее, отворот светлее
@@ -137,33 +136,35 @@ def base_body(R, m, leg_slot, leg_sh, torso_slot, torso_sh, boot_slot, boot_sh, 
     m.box(-c + 1, -3, top, c - 1, 2, top, torso_slot, torso_sh + 1, torso_j, bevel=1)
 
 
-def arms(R, m, upper, upper_sh, lower, lower_sh, hand, hand_sh, cuff=None, cuff_sh=0):
-    """Руки: плечо и предплечье 2×3 от плеча вниз, кисть 3×3×3 на конце (одна часть для анимации)."""
-    c, hip, top = R["c"], R["hip"], R["top"]
-    mid = (hip + 4 + top) // 2
+def hand_z(R):
+    return R["top"] - 6
+
+
+def arms(R, m, cap, cap_sh, hand, hand_sh, cuff=None, cuff_sh=0):
+    """Как в Cube World/Trove: рук нет — накладка на плече и крупная парящая кисть 4×4×4 у груди."""
+    c, top = R["c"], R["top"]
+    hz = hand_z(R)
     for s in (-1, 1):
-        xa, xb = sorted((s * (c + 1), s * (c + 2)))
-        m.box(xa, -1, mid, xb, 1, top - 1, upper, upper_sh, 0.2, bevel=1)
-        m.box(xa, -1, hip + 4, xb, 1, mid - 1, lower, lower_sh, 0.1, bevel=1)
+        m.box(s * (c + 1), -2, top - 2, s * (c + 1), 1, top, cap, cap_sh, 0.15, bevel=1)
+        ha, hb = sorted((s * (c + 2), s * (c + 5)))
+        m.box(ha, -2, hz, hb, 1, hz + 3, hand, hand_sh, 0.05, bevel=3)
         if cuff:
-            m.box(xa, -1, hip + 4, xb, 1, hip + 4, cuff, cuff_sh, 0, bevel=1)
-        ha, hb = sorted((s * (c + 1), s * (c + 3)))
-        m.box(ha, -1, hip + 1, hb, 1, hip + 3, hand, hand_sh, 0.05, bevel=3)
+            m.box(ha, -2, hz + 3, hb, 1, hz + 3, cuff, cuff_sh, 0, bevel=3)
 
 
 def outfit_wanderer(R):
     m = SM(11)
     hip, top, c, w = R["hip"], R["top"], R["c"], R["w"]
     base_body(R, m, "cloth2", -3, "cloth2", 0, "leather", 0)
-    arms(R, m, "cloth2", 0, "skin", 0, "skin", 0, "leather", -1)
+    arms(R, m, "cloth2", 0, "skin", 0, "leather", -1)
     # жилет поверх рубахи: открыт спереди по центру
-    m.paint(lambda x, y, z: hip + 2 <= z <= top - 1 and not (y == -3 and abs(x) <= 1), "cloth1", 0, 0.2)
+    m.paint(lambda x, y, z: abs(x) <= c and hip + 2 <= z <= top - 1 and not (y == -3 and abs(x) <= 1), "cloth1", 0, 0.2)
     m.paint(lambda x, y, z: z == hip + 2 and y == -3 and abs(x) >= 2, "cloth1", -1)
     m.box(-1, -3, top - 1, 1, -3, top, "skin", 0)              # вырез ворота
     m.set(0, -3, top - 2, "skin", -1)
     m.sset(2, -3, top, "cloth2", 1)
     # пояс, пряжка, сумка
-    m.paint(lambda x, y, z: z == hip + 1, "leather", -1)
+    m.paint(lambda x, y, z: abs(x) <= c and z == hip + 1, "leather", -1)
     m.set(0, -4, hip + 1, "gold", 0)
     m.box(w - 2, -4, hip, w - 1, -4, hip + 1, "leather", 0)
     m.box(w - 2, -4, hip + 1, w - 1, -4, hip + 1, "leather", 1)
@@ -173,9 +174,9 @@ def outfit_wanderer(R):
 def outfit_mercenary(R):
     m = SM(12)
     hip, top, c, w = R["hip"], R["top"], R["c"], R["w"]
-    base_body(R, m, "cloth1", -2, "cloth1", 0, "leather", -1, boot_top=min(4, hip - 2),
+    base_body(R, m, "cloth1", -2, "cloth1", 0, "leather", -1, boot_top=min(3, hip - 2),
               torso_shf=lambda x, y, z: -1 if (z - hip) % 2 else 0)   # стёганка
-    arms(R, m, "cloth1", -1, "cloth1", -1, "leather", -1, "leather", 1)
+    arms(R, m, "cloth1", -1, "leather", -1, "leather", 1)
     # кожаная перевязь через грудь (спереди и сзади)
     span = top - (hip + 2)
     for i in range(span + 1):
@@ -185,7 +186,7 @@ def outfit_mercenary(R):
             for dx in (0, 1):
                 if (x + dx, y, z) in m.v:
                     m.set(x + dx, y, z, "leather", 0)
-    m.paint(lambda x, y, z: z == hip + 1, "leather", -1)
+    m.paint(lambda x, y, z: abs(x) <= c and z == hip + 1, "leather", -1)
     m.set(0, -4, hip + 1, "metal", 1)
     # набедренные щитки
     m.sym(1, -3, hip - 2, R["legw"], -3, hip, "leather", 0, 0.1)
@@ -202,13 +203,13 @@ def outfit_guard(R):
     hip, top, c, lw = R["hip"], R["top"], R["c"], R["legw"]
     chk = lambda x, y, z: -1 if (x + z) % 2 else -2          # кольчужная «шашечка»
     base_body(R, m, "metal", 0, "metal", 0, "metal", -1, torso_shf=chk)
-    arms(R, m, "metal", -2, "metal", 0, "metal", 0, "metal", -1)
-    m.paint(lambda x, y, z: 3 <= z < hip, "metal", 0)
+    arms(R, m, "metal", -2, "metal", 0, "metal", -1)
+    m.paint(lambda x, y, z: 2 <= z < hip, "metal", 0)
     for k in list(m.v):
         x, y, z = k
-        if 3 <= z < hip:
+        if 2 <= z < hip:
             m.set(x, y, z, "metal", chk(x, y, z))
-    kz = 3 + R["leg"] // 2
+    kz = 2 + R["leg"] // 2
     m.sym(1, -3, kz, lw, -3, kz, "metal", 1)                 # наколенники
     # кираса с рёбром жёсткости
     m.box(-c + 1, -4, hip + 3, c - 1, -4, top - 1, "metal", 0, 0, bevel=1)
@@ -216,7 +217,7 @@ def outfit_guard(R):
     m.box(-c + 1, 2, hip + 3, c - 1, 2, top - 1, "metal", -1)
     m.box(-c + 1, -3, top, c - 1, 2, top, "metal", 1, 0, bevel=1)   # горжет
     # пояс и табард
-    m.paint(lambda x, y, z: z == hip + 1 or z == hip + 2 and y in (-3, 2), "leather", -1)
+    m.paint(lambda x, y, z: abs(x) <= c and (z == hip + 1 or z == hip + 2 and y in (-3, 2)), "leather", -1)
     m.set(0, -4, hip + 1, "gold", 0)
     for y in (-4, 3):
         m.box(-2, y, hip - 3, 2, y, hip + 2, "cloth1", 0, 0.15)
@@ -261,10 +262,7 @@ def head(R):
         m.set(0, f - 1, ez - 1, "skin", 0)
         m.set(0, f - 1, ez - 2, "skin", -1)
     # рот
-    if R["sex"] == "f":
-        m.box(-1, f, z0 + 1, 1, f, z0 + 1, "lip", 0)
-    else:
-        m.box(-1, f, z0 + 1, 1, f, z0 + 1, "skin", -3)
+    m.box(-1, f, z0 + 1, 1, f, z0 + 1, "skin", -2 if R["sex"] == "f" else -3)
     # уши
     ears = R["ears"]
     for s in (-1, 1):
@@ -382,31 +380,30 @@ def beard(R, style):
 
 def weapon(R, kind):
     m = SM(51)
-    hip, c = R["hip"], R["c"]
-    x = c + 2
+    hz, x = hand_z(R), R["c"] + 3
     if kind == "sword":
-        m.box(x, 0, hip - 1, x, 0, hip - 1, "gold", 0)
-        m.box(x, 0, hip, x, 0, hip + 4, "leather", -1)
-        m.box(x, -2, hip + 5, x, 2, hip + 5, "metal", -1)
-        m.box(x, -1, hip + 6, x, 0, hip + 18, "metal", 1, shf=lambda a, y, z: 1 if y == -1 else -1)
-        m.set(x, -1, hip + 19, "metal", 1)
+        m.box(x, -1, hz - 2, x, 0, hz - 2, "gold", 0)
+        m.box(x, -1, hz - 1, x, 0, hz + 4, "leather", -1)
+        m.box(x, -3, hz + 5, x, 2, hz + 5, "metal", -1)
+        m.box(x, -1, hz + 6, x, 0, hz + 17, "metal", 1, shf=lambda a, y, z: 1 if y == -1 else -1)
+        m.set(x, -1, hz + 18, "metal", 1)
     elif kind == "axe":
-        m.box(x, 0, hip - 1, x, 0, hip + 10, "wood", 0, 0.2)
-        m.box(x, -4, hip + 6, x, -1, hip + 9, "metal", 0, 0, bevel=1)
-        m.box(x, -5, hip + 5, x, -5, hip + 10, "metal", 2)
-        m.box(x, 1, hip + 7, x, 2, hip + 8, "metal", -1)
+        m.box(x, -1, hz - 3, x, -1, hz + 10, "wood", 0, 0.2)
+        m.box(x, -5, hz + 6, x, -2, hz + 9, "metal", 0, 0, bevel=1)
+        m.box(x, -6, hz + 5, x, -6, hz + 10, "metal", 2)
+        m.box(x, 0, hz + 7, x, 1, hz + 8, "metal", -1)
     elif kind == "staff":
-        m.box(x, 0, hip - 7, x, 0, hip + 16, "wood", 0, 0.2)
-        m.box(x, -1, hip + 16, x, 1, hip + 16, "gold", -1)
-        for dy in (-1, 1):
-            m.box(x, dy, hip + 17, x, dy, hip + 19, "gold", 0)
-        m.box(x, 0, hip + 18, x, 0, hip + 19, "gem", 1)
+        m.box(x, -1, hz - 9, x, -1, hz + 14, "wood", 0, 0.2)
+        m.box(x, -2, hz + 15, x, 0, hz + 15, "gold", -1)
+        for dy in (-2, 0):
+            m.box(x, dy, hz + 16, x, dy, hz + 18, "gold", 0)
+        m.box(x, -1, hz + 17, x, -1, hz + 18, "gem", 1)
     elif kind == "bow":
-        for i in range(-12, 13):
-            y = -1 - round(4 * (1 - (i / 12) ** 2))
-            m.set(x, y, hip + 2 + i, "wood", 0)
-            if abs(i) < 12:
-                m.set(x, 0, hip + 2 + i, "white", -1)
+        for i in range(-11, 12):
+            y = -2 - round(4 * (1 - (i / 11) ** 2))
+            m.set(x, y, hz + 2 + i, "wood", 0)
+            if abs(i) < 11:
+                m.set(x, -1, hz + 2 + i, "white", -1)
     return m
 
 
