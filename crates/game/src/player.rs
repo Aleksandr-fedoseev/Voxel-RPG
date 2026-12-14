@@ -22,7 +22,7 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             PostUpdate,
-            (sample_trail, dodge_fx, ghosts).after(bevy::transform::TransformSystems::Propagate),
+            (sample_trail, dodge_fx).after(bevy::transform::TransformSystems::Propagate),
         );
 }
 
@@ -477,7 +477,8 @@ fn control(
         }
         PState::Dodge => {
             p.t += dt;
-            let k = 1.0 - (p.t / tuning.dodge_time).clamp(0.0, 1.0) * 0.5;
+            let u = (p.t / tuning.dodge_time).clamp(0.0, 1.0);
+            let k = 1.0 - 0.65 * u * u;
             let v = p.dodge_dir * tuning.dodge_speed * k;
             p.vel.x = v.x;
             p.vel.z = v.z;
@@ -593,12 +594,17 @@ fn blade_rot(dir: Vec3) -> Quat {
 }
 
 fn animate(
+    time: Res<Time>,
     tuning: Res<Tuning>,
     hero: Res<HeroInfo>,
     q: Query<(&Player, &Rig)>,
     mut parts: Query<(&Part, &mut Transform)>,
+    mut air: Local<f32>,
 ) {
     let Ok((p, rig)) = q.single() else { return };
+    // поза полёта включается плавно, а не рывком
+    let want_air = if !p.on_ground && p.state == PState::Normal { 1.0 } else { 0.0 };
+    *air += (want_air - *air) * (1.0 - (-10.0 * time.delta_secs()).exp());
     let set = |parts: &mut Query<(&Part, &mut Transform)>, e: Option<Entity>, off: Vec3, rot: Quat| {
         if let Some(e) = e {
             if let Ok((part, mut t)) = parts.get_mut(e) {
@@ -615,13 +621,10 @@ fn animate(
     let mut body_off = Vec3::Y * ((p.phase.sin().abs()) * 0.07 * s + breathe);
     let mut body_rot = Quat::IDENTITY;
     let mut torso_rot = Quat::from_rotation_x(0.16 * s);
-    let mut leg = if p.on_ground { 0.75 * sw * s } else { 0.0 };
-    let mut leg_l = Quat::from_rotation_x(-leg);
-    let mut leg_r = Quat::from_rotation_x(leg);
-    if !p.on_ground && p.state == PState::Normal {
-        leg_l = Quat::from_rotation_x(-0.55);
-        leg_r = Quat::from_rotation_x(0.35);
-    }
+    let a = *air;
+    let mut leg = 0.75 * sw * s * (1.0 - a);
+    let mut leg_l = Quat::from_rotation_x(-leg - 0.55 * a);
+    let mut leg_r = Quat::from_rotation_x(leg + 0.3 * a);
     let mut hand_l_off = Vec3::new(0.0, breathe, -0.16 * sw * s);
     let mut hand_r_off = Vec3::new(0.0, breathe, 0.16 * sw * s);
     let mut hand_r_rot = Quat::from_rotation_x(0.25 * s);
@@ -632,14 +635,9 @@ fn animate(
         PState::Dodge => {
             // кувырок: группировка → оборот вокруг центра «комка» у земли → распрямление
             let k = (p.t / tuning.dodge_time).clamp(0.0, 1.0);
-            let tuck = if k < 0.14 {
-                smooth(k / 0.14)
-            } else if k > 0.84 {
-                1.0 - smooth((k - 0.84) / 0.16)
-            } else {
-                1.0
-            };
-            let roll = smooth(((k - 0.08) / 0.78).clamp(0.0, 1.0));
+            let ease = |x: f32| 0.5 - 0.5 * (x.clamp(0.0, 1.0) * std::f32::consts::PI).cos();
+            let tuck = if k < 0.22 { ease(k / 0.22) } else if k > 0.72 { 1.0 - ease((k - 0.72) / 0.28) } else { 1.0 };
+            let roll = ease((k - 0.06) / 0.8);
             body_rot = Quat::from_rotation_x(roll * std::f32::consts::TAU);
             let c = Vec3::new(0.0, 0.58, 0.06); // центр сгруппированного тела в координатах модели
             body_off = c - body_rot * c - Vec3::Y * 0.18 * tuck;
@@ -761,90 +759,27 @@ fn camera_follow(
 }
 
 
-// ---------------------------------------------------------------- кувырок: пыль и шлейф-силуэты
+// ---------------------------------------------------------------- кувырок: пыль из-под ног
 
-/// Полупрозрачная копия героя, остающаяся на пути кувырка (как в Cube World).
-#[derive(Component)]
-pub struct Ghost {
-    life: f32,
-    max: f32,
-    mat: Handle<StandardMaterial>,
-}
-
-#[allow(clippy::too_many_arguments)]
 fn dodge_fx(
     mut commands: Commands,
-    tuning: Res<Tuning>,
     mut fx: ResMut<FxAssets>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    q: Query<(&Player, &Rig, &Transform)>,
-    parts: Query<(&Mesh3d, &GlobalTransform)>,
-    mut stage: Local<usize>,
+    q: Query<(&Player, &Transform)>,
+    mut was: Local<bool>,
 ) {
-    let Ok((p, rig, tr)) = q.single() else { return };
-    if p.state != PState::Dodge {
-        *stage = 0;
-        return;
-    }
-    let k = p.t / tuning.dodge_time;
-    // этапы: 0 — пыль на старте, 1..3 — силуэты, 4 — пыль на выходе
-    const AT: [f32; 5] = [0.0, 0.3, 0.5, 0.7, 0.84];
-    while *stage < AT.len() && k >= AT[*stage] {
-        match *stage {
-            0 | 4 => {
-                let dust = fx.color(&mut materials, [168, 140, 100]);
-                let back = -p.dodge_dir;
-                for i in 0..10 {
-                    let a = (i as f32 / 10.0 - 0.5) * 2.2;
-                    let d = Quat::from_rotation_y(a) * back;
-                    spawn_cube(&mut commands, &fx, dust.clone(), tr.translation + Vec3::Y * 0.1 + d * 0.3,
-                        d * (1.5 + fastrand::f32() * 2.0) + Vec3::Y * (1.0 + fastrand::f32() * 1.5),
-                        0.07 + fastrand::f32() * 0.06, 0.45, false);
-                }
-            }
-            _ => {
-                let mat = materials.add(StandardMaterial {
-                    base_color: Color::srgba(0.9, 0.95, 1.0, 0.45),
-                    unlit: true,
-                    alpha_mode: AlphaMode::Blend,
-                    ..default()
-                });
-                let ents = [Some(rig.torso), rig.head, rig.leg_l, rig.leg_r, rig.hand_l, rig.hand_r, rig.weapon];
-                for e in ents.into_iter().flatten() {
-                    if let Ok((mesh, gt)) = parts.get(e) {
-                        commands.spawn((
-                            Mesh3d(mesh.0.clone()),
-                            MeshMaterial3d(mat.clone()),
-                            gt.compute_transform(),
-                            Ghost { life: 0.22, max: 0.22, mat: mat.clone() },
-                        ));
-                    }
-                }
-            }
-        }
-        *stage += 1;
-    }
-}
-
-fn ghosts(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut q: Query<(Entity, &mut Ghost)>,
-) {
-    let mut faded = Vec::new();
-    for (e, mut g) in &mut q {
-        g.life -= time.delta_secs();
-        if g.life <= 0.0 {
-            commands.entity(e).despawn();
-            faded.push(g.mat.clone());
-            continue;
-        }
-        if let Some(mut m) = materials.get_mut(&g.mat) {
-            m.base_color.set_alpha(0.45 * g.life / g.max);
+    let Ok((p, tr)) = q.single() else { return };
+    let now = p.state == PState::Dodge;
+    if now && !*was {
+        let dust = fx.color(&mut materials, [168, 140, 100]);
+        let back = -p.dodge_dir;
+        for i in 0..6 {
+            let a = (i as f32 / 6.0 - 0.5) * 2.0;
+            let d = Quat::from_rotation_y(a) * back;
+            spawn_cube(&mut commands, &fx, dust.clone(), tr.translation + Vec3::Y * 0.1 + d * 0.3,
+                d * (1.5 + fastrand::f32() * 2.0) + Vec3::Y * (1.0 + fastrand::f32() * 1.5),
+                0.07 + fastrand::f32() * 0.06, 0.45, false);
         }
     }
-    for h in faded {
-        materials.remove(&h);
-    }
+    *was = now;
 }

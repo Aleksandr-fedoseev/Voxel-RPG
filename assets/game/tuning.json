@@ -3,8 +3,8 @@
   "accel": 45.0,
   "jump_vel": 8.0,
   "gravity": 24.0,
-  "dodge_speed": 14.0,
-  "dodge_time": 0.30,
+  "dodge_speed": 10.5,
+  "dodge_time": 0.44,
   "dodge_cooldown": 0.45,
 
   "cam_distance": 6.5,
