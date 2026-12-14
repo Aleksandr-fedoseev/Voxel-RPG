@@ -46,12 +46,49 @@ pub struct EnemyAttack {
     pub lunge: f32,
     pub knockback: f32,
     pub lift: f32,
-    /// Радиус зоны удара о землю (тролль); 0 — обычный удар в конусе.
-    #[serde(default)]
+}
+
+/// Приём тролля: замах (телеграф на земле) → удар → восстановление.
+#[derive(Deserialize, Clone)]
+pub struct TrollMove {
+    pub windup: f32,
+    pub strike: f32,
+    pub recover: f32,
+    pub cooldown: f32,
+    pub damage: f32,
+    /// Дистанция до героя, с которой тролль выбирает этот приём (для прыжка — минимальная).
+    pub range: f32,
+    /// Радиус зоны поражения.
     pub radius: f32,
-    /// Насколько впереди врага центр зоны удара.
+    pub knockback: f32,
+    pub lift: f32,
+    /// Тряска камеры у самого тролля (дальше — слабее).
+    pub shake: f32,
+    /// Центр круга впереди тролля (удар сверху).
     #[serde(default)]
     pub ahead: f32,
+    /// Ширина сектора, градусы (размах).
+    #[serde(default)]
+    pub arc_deg: f32,
+    /// Обороты (вертушка).
+    #[serde(default)]
+    pub turns: f32,
+    /// Скорость сноса к герою во время вертушки, м/с.
+    #[serde(default)]
+    pub drift: f32,
+    /// Высота дуги прыжка, м.
+    #[serde(default)]
+    pub height: f32,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct TrollMoves {
+    pub smash: TrollMove,
+    pub sweep: TrollMove,
+    pub spin: TrollMove,
+    pub leap: TrollMove,
+    /// Множитель урона по троллю, пока он оглушён после вертушки или застрял после прыжка.
+    pub vuln_mult: f32,
 }
 
 #[derive(Resource, Deserialize, Clone)]
@@ -89,7 +126,7 @@ pub struct Tuning {
     pub evade_speed: f32,
     pub goblin_max_attackers: usize,
     pub goblin_attack: EnemyAttack,
-    pub troll_attack: EnemyAttack,
+    pub troll_moves: TrollMoves,
 }
 
 pub fn plugin(app: &mut App) {

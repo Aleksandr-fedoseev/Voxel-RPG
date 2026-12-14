@@ -70,6 +70,8 @@ pub struct HeroDamage {
     pub dir: Vec3,
     pub knockback: f32,
     pub lift: f32,
+    /// Низкий удар (размах тролля): если герой в прыжке выше полуметра — промах.
+    pub jumpable: bool,
 }
 
 /// Красная вспышка по краям экрана при уроне (1 → 0), её рисует hud.rs.
@@ -238,9 +240,11 @@ fn take_damage(
     mut events: MessageWriter<GameEvent>,
     gts: Query<&GlobalTransform>,
     mut vis: Query<&mut Visibility>,
+    arena: Res<Arena>,
 ) {
     let dt = time.delta_secs();
     let Ok((mut p, tr, rig)) = q.single_mut() else { return };
+    let airborne = tr.translation.y - arena.ground_smooth(tr.translation.x, tr.translation.z, 0.15) > 0.55;
     p.invuln -= dt;
     p.hurt -= dt;
     p.since_hurt += dt;
@@ -252,7 +256,7 @@ fn take_damage(
         if p.dead > 0.0 {
             continue;
         }
-        if p.state == PState::Dodge {
+        if p.state == PState::Dodge || (m.jumpable && airborne) {
             // кувырок = неуязвимость; награда — замедление времени
             if !evaded {
                 evaded = true;
@@ -321,6 +325,9 @@ fn mouse_look(
     mut cam: ResMut<CamRig>,
     mut window: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
+    if std::env::var("VOXEL_CAPTURE").is_ok() {
+        return; // кадры самопроверки не должна сбивать живая мышь
+    }
     let Ok(mut cursor) = window.single_mut() else { return };
     if keys.just_pressed(KeyCode::Escape) {
         cursor.grab_mode = CursorGrabMode::None;
@@ -727,6 +734,7 @@ fn camera_follow(
     mut trauma: ResMut<Trauma>,
     player: Query<&Transform, (With<Player>, Without<Camera3d>)>,
     mut camera: Query<&mut Transform, With<Camera3d>>,
+    enemies: Query<(&Transform, &crate::enemy::Enemy), (Without<Player>, Without<Camera3d>)>,
 ) {
     let Ok(pt) = player.single() else { return };
     let Ok(mut ct) = camera.single_mut() else { return };
@@ -735,6 +743,20 @@ fn camera_follow(
     cam.focus = cam.focus.lerp(target, 1.0 - (-14.0 * dt).exp());
     let f = flat_forward(cam.yaw);
     let mut pos = cam.focus - f * cam.dist * cam.pitch.cos() + Vec3::Y * cam.dist * cam.pitch.sin();
+    // не залезаем внутрь крупных врагов: подтягиваем камеру к герою
+    for (et, en) in &enemies {
+        if en.radius < 1.0 {
+            continue;
+        }
+        let c = et.translation + Vec3::Y * en.height * 0.5;
+        let r = (en.radius + 0.5).max(en.height * 0.5);
+        for _ in 0..14 {
+            if pos.distance(c) >= r {
+                break;
+            }
+            pos = pos.lerp(cam.focus, 0.18);
+        }
+    }
     let g = arena.ground(pos.x, pos.z) + 0.35;
     if pos.y < g {
         pos.y = g;
