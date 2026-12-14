@@ -1,0 +1,94 @@
+//! Voxel RPG — тренировочная арена ближнего боя (гимн M01: серия ударов мечом).
+//!
+//! Модели и арена — из tools/voxel/export_game.py (assets/game/*.json), параметры — tuning.json.
+//! VOXEL_CAPTURE=<png> [VOXEL_CAPTURE_AT=<сек>] — снять кадр и выйти;
+//! VOXEL_AUTOATTACK=1 — герой сам бьёт серию (для кадров боя).
+
+mod arena;
+mod enemy;
+mod fx;
+mod hud;
+mod model;
+mod player;
+mod tuning;
+
+use bevy::light::CascadeShadowConfigBuilder;
+use bevy::pbr::DistanceFog;
+use bevy::post_process::bloom::Bloom;
+use bevy::prelude::*;
+use bevy::render::view::screenshot::{save_to_disk, Screenshot};
+
+fn main() {
+    App::new()
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Voxel RPG — арена".into(),
+                        resolution: (1600u32, 900u32).into(),
+                        ..default()
+                    }),
+                    ..default()
+                })
+                .set(AssetPlugin {
+                    file_path: concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets").into(),
+                    ..default()
+                }),
+        )
+        .insert_resource(ClearColor(Color::srgb(0.56, 0.76, 0.93)))
+        .insert_resource(GlobalAmbientLight {
+            color: Color::srgb(0.75, 0.85, 1.0),
+            brightness: 900.0,
+            ..default()
+        })
+        .add_plugins((tuning::plugin, fx::plugin, arena::plugin, player::plugin, enemy::plugin, hud::plugin))
+        .add_systems(Startup, setup)
+        .add_systems(Update, capture)
+        .run();
+}
+
+fn setup(mut commands: Commands) {
+    commands.spawn((
+        Camera3d::default(),
+        Transform::from_xyz(0.0, 5.0, -10.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Bloom { intensity: 0.12, ..Bloom::NATURAL },
+        DistanceFog {
+            color: Color::srgb(0.62, 0.78, 0.92),
+            falloff: FogFalloff::Linear { start: 22.0, end: 60.0 },
+            ..default()
+        },
+    ));
+    commands.spawn((
+        DirectionalLight {
+            color: Color::srgb(1.0, 0.94, 0.84),
+            illuminance: 11_000.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        Transform::from_xyz(-6.0, 12.0, -8.0).looking_at(Vec3::ZERO, Vec3::Y),
+        CascadeShadowConfigBuilder { maximum_distance: 45.0, first_cascade_far_bound: 10.0, ..default() }.build(),
+    ));
+    if std::env::var("VOXEL_AUTOATTACK").is_ok() {
+        commands.insert_resource(player::AutoAttack { every: 0.33, t: 1.2 });
+    }
+}
+
+/// Кадры для самопроверки: VOXEL_CAPTURE_AT="2.0,2.2" — снимки в эти секунды, затем выход.
+fn capture(mut commands: Commands, time: Res<Time<Real>>, mut done: Local<usize>, mut exit: MessageWriter<AppExit>) {
+    let Ok(path) = std::env::var("VOXEL_CAPTURE") else { return };
+    let at: Vec<f32> = std::env::var("VOXEL_CAPTURE_AT")
+        .unwrap_or_else(|_| "4".into())
+        .split(',')
+        .filter_map(|s| s.trim().parse().ok())
+        .collect();
+    let t = time.elapsed_secs();
+    if let Some(&when) = at.get(*done) {
+        if t >= when {
+            let p = if at.len() > 1 { path.replace(".png", &format!("_{:02}.png", *done)) } else { path.clone() };
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(p));
+            *done += 1;
+        }
+    } else if t >= at.last().copied().unwrap_or(0.0) + 1.0 {
+        exit.write(AppExit::Success);
+    }
+}

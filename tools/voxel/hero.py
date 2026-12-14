@@ -304,7 +304,7 @@ def hair(R, style):
     m.box(-4, -4, zt, 4, 3, zt, "hair", 0, 0.25, bevel=1)
     m.sym(5, -1, ez + 1, 5, 3, zt - 1, "hair", -1, 0.2, shf=strand)
     m.sym(5, -2, ez + 2, 5, -2, zt - 1, "hair", -1, 0.2)
-    m.box(-4, 4, ez, 4, 4, zt, "hair", -1, 0.2, bevel=1, shf=strand)
+    m.box(-4, 4, z0 + 1, 4, 4, zt, "hair", -1, 0.2, bevel=1, shf=strand)   # затылок целиком
     if not slick:
         m.box(-4, -5, zt, 4, -5, zt, "hair", 0, 0.2, bevel=1)
         m.box(-4, -5, zt - 1, -1, -5, zt - 1, "hair", -1, 0.2)   # косая чёлка

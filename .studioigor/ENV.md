@@ -8,16 +8,21 @@ VERIFIED: no
 ## Installed
 | tool | version | why |
 |---|---|---|
+| Rust | 1.99.1 | язык игры |
+| Bevy | 0.20.1 (зафиксирована) | движок |
+| Blender | 5.2.3 | превью воксельных моделей (headless) |
+| yt-dlp | 2026.12.12 (uv tool) | кадры референсов |
 
 ## Agent integrations
-<MCP, Claude Code plugins and skills, LSP — what is connected and how it was verified>
+- Blender headless: tools/voxel/render_blender.py; веб-просмотр: tools/voxel/viewer.html, creator.html (python -m http.server 8765)
 
 ## Commands
-RUN: <run the game or a scene in a window for the user>
-TEST: <automated tests; exit 0 = green>
-BUILD: <build for the main platform>
-CAPTURE: <capture frames without a human into .studioigor/captures/>
-EDITOR: <open the project in the editor>
+RUN: cargo run --release
+TEST: cargo build
+BUILD: cargo build --release
+CAPTURE: VOXEL_AUTOATTACK=1 VOXEL_CAPTURE=$PWD/.studioigor/captures/gym/cap.png VOXEL_CAPTURE_AT=2.6,2.7 cargo run -q
+EDITOR: python3 tools/voxel/export_game.py  # пересобрать модели/арену → assets/game
 
 ## Pitfalls
-- none
+- Первая сборка Bevy ~8 минут; dev-профиль с opt-level 3 для зависимостей.
+- niri растягивает окно по колонке — кадры CAPTURE ~936 px шириной.

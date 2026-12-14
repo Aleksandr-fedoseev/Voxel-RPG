@@ -1,0 +1,46 @@
+{
+  "move_speed": 6.2,
+  "accel": 45.0,
+  "jump_vel": 8.0,
+  "gravity": 24.0,
+  "dodge_speed": 14.0,
+  "dodge_time": 0.30,
+  "dodge_cooldown": 0.45,
+
+  "cam_distance": 6.5,
+  "cam_height": 1.4,
+  "cam_sens": 0.0022,
+
+  "combo_window": 0.32,
+  "crit_chance": 0.2,
+  "crit_mult": 2.0,
+  "arm_len": 0.42,
+  "trail_life": 0.18,
+
+  "attacks": [
+    { "name": "наискось", "windup": 0.07, "swing": 0.11, "recover": 0.22, "hit_at": 0.45,
+      "damage": 14, "range": 2.7, "arc_deg": 160, "knockback": 5.5, "lift": 3.0,
+      "hitstop": 0.055, "shake": 0.22, "lunge": 4.0, "hop": 0.0, "slam_radius": 0.0,
+      "dirs": [[-1.0, 0.45, -0.35], [0.0, 0.05, 1.0], [1.0, -0.3, 0.15]],
+      "twist": [-0.65, 0.75], "lean": [0.0, 0.25] },
+    { "name": "обратный", "windup": 0.06, "swing": 0.11, "recover": 0.22, "hit_at": 0.45,
+      "damage": 16, "range": 2.7, "arc_deg": 160, "knockback": 6.0, "lift": 3.5,
+      "hitstop": 0.06, "shake": 0.25, "lunge": 4.5, "hop": 0.0, "slam_radius": 0.0,
+      "dirs": [[1.0, -0.1, -0.3], [0.0, -0.05, 1.0], [-1.0, 0.25, 0.1]],
+      "twist": [0.7, -0.8], "lean": [0.0, 0.25] },
+    { "name": "сокрушающий", "windup": 0.20, "swing": 0.12, "recover": 0.38, "hit_at": 0.85,
+      "damage": 30, "range": 3.4, "arc_deg": 360, "knockback": 9.0, "lift": 7.5,
+      "hitstop": 0.11, "shake": 0.6, "lunge": 3.0, "hop": 6.5, "slam_radius": 3.6,
+      "dirs": [[-0.2, 1.0, -0.7], [-0.1, 0.75, 0.8], [-0.05, -0.7, 0.85]],
+      "twist": [0.0, 0.0], "lean": [-0.35, 0.55] }
+  ],
+
+  "goblin_hp": 70,
+  "goblin_speed": 2.4,
+  "goblin_count": 6,
+  "troll_hp": 650,
+  "troll_speed": 1.1,
+  "respawn": 3.0,
+  "spark_count": 16,
+  "death_cubes_max": 700
+}

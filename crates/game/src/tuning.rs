@@ -1,0 +1,80 @@
+//! Параметры боя и движения из assets/game/tuning.json. F5 — перечитать на лету.
+
+use bevy::prelude::*;
+use serde::Deserialize;
+
+use crate::model::load_json;
+
+#[derive(Deserialize, Clone)]
+pub struct Attack {
+    pub name: String,
+    pub windup: f32,
+    pub swing: f32,
+    pub recover: f32,
+    pub hit_at: f32,
+    pub damage: f32,
+    pub range: f32,
+    pub arc_deg: f32,
+    pub knockback: f32,
+    pub lift: f32,
+    pub hitstop: f32,
+    pub shake: f32,
+    pub lunge: f32,
+    pub hop: f32,
+    pub slam_radius: f32,
+    pub dirs: [[f32; 3]; 3],
+    pub twist: [f32; 2],
+    pub lean: [f32; 2],
+}
+
+impl Attack {
+    pub fn total(&self) -> f32 {
+        self.windup + self.swing + self.recover
+    }
+}
+
+#[derive(Resource, Deserialize, Clone)]
+pub struct Tuning {
+    pub move_speed: f32,
+    pub accel: f32,
+    pub jump_vel: f32,
+    pub gravity: f32,
+    pub dodge_speed: f32,
+    pub dodge_time: f32,
+    pub dodge_cooldown: f32,
+    pub cam_distance: f32,
+    pub cam_height: f32,
+    pub cam_sens: f32,
+    pub combo_window: f32,
+    pub crit_chance: f32,
+    pub crit_mult: f32,
+    pub arm_len: f32,
+    pub trail_life: f32,
+    pub attacks: Vec<Attack>,
+    pub goblin_hp: f32,
+    pub goblin_speed: f32,
+    pub goblin_count: usize,
+    pub troll_hp: f32,
+    pub troll_speed: f32,
+    pub respawn: f32,
+    pub spark_count: usize,
+    pub death_cubes_max: usize,
+}
+
+pub fn plugin(app: &mut App) {
+    app.insert_resource(load_json::<Tuning>("tuning.json")).add_systems(Update, reload);
+}
+
+fn reload(keys: Res<ButtonInput<KeyCode>>, mut tuning: ResMut<Tuning>) {
+    if keys.just_pressed(KeyCode::F5) {
+        let path = format!("{}tuning.json", crate::model::ASSETS);
+        match std::fs::read_to_string(&path).map(|s| serde_json::from_str::<Tuning>(&s)) {
+            Ok(Ok(t)) => {
+                *tuning = t;
+                info!("tuning.json перечитан");
+            }
+            Ok(Err(e)) => warn!("tuning.json: {e}"),
+            Err(e) => warn!("tuning.json: {e}"),
+        }
+    }
+}
