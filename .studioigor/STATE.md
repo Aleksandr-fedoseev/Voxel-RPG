@@ -2,10 +2,10 @@
 
 PROJECT: Voxel RPG
 PHASE: 0 — Start
-UPDATED: 2026-12-15
+UPDATED: 2026-12-15 00:37
 
 ## Now
-Project created. Next: phase 1, the idea interview.
+реакция пользователя на стиль → раунд 2 интервью (бой, расы, сюжет) → карточка игры
 
 ## Open questions
 - none
@@ -13,3 +13,4 @@ Project created. Next: phase 1, the idea interview.
 ## Session log
 | date | phase | done | next |
 |---|---|---|---|
+| 2026-12-15 00:37 | 0 — Start | пробный набор воксельных ассетов: человек, волколюд, кабан, дуб, ель, хижина, меч, щит, сундук, костёр, камни, ландшафт; 4 кадра в captures/lookdev/v3-v4 | реакция пользователя на стиль → раунд 2 интервью (бой, расы, сюжет) → карточка игры |
