@@ -1,13 +1,46 @@
-//! Интерфейс тренировочной арены: подсказка по управлению и счётчик комбо.
+//! Интерфейс тренировочной арены: подсказка по управлению, счётчик комбо,
+//! здоровье героя (с «призрачной» полосой) и красная вспышка по краям экрана при уроне.
 
 use bevy::prelude::*;
+use bevy::ui::{ColorStop, RadialGradient, RadialGradientShape, UiPosition};
 
 use crate::fx::FxAssets;
+use crate::player::{HurtFlash, Player};
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Combo>()
         .add_systems(Startup, setup)
-        .add_systems(Update, combo_text);
+        .add_systems(Update, (combo_text, hp_bar, vignette));
+}
+
+#[derive(Component)]
+struct HpFill;
+
+#[derive(Component)]
+struct HpGhost {
+    value: f32,
+    hold: f32,
+    last: f32,
+}
+
+#[derive(Component)]
+struct HpText;
+
+#[derive(Component)]
+struct Vignette;
+
+fn vignette_gradient(a: f32) -> BackgroundGradient {
+    BackgroundGradient(vec![
+        RadialGradient::new(
+            UiPosition::CENTER,
+            RadialGradientShape::FarthestCorner,
+            vec![
+                ColorStop::new(Color::srgba(0.75, 0.02, 0.02, 0.0), Val::Percent(68.0)),
+                ColorStop::new(Color::srgba(0.7, 0.02, 0.02, 0.6 * a), Val::Percent(100.0)),
+            ],
+        )
+        .into(),
+    ])
 }
 
 #[derive(Resource, Default)]
@@ -29,6 +62,69 @@ impl Combo {
 struct ComboText;
 
 fn setup(mut commands: Commands, fx: Res<FxAssets>) {
+    // вспышка урона — во весь экран, под остальным интерфейсом
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(0.0),
+            top: Val::Px(0.0),
+            width: Val::Percent(100.0),
+            height: Val::Percent(100.0),
+            ..default()
+        },
+        vignette_gradient(0.0),
+        GlobalZIndex(-1),
+        Vignette,
+    ));
+    // здоровье героя внизу по центру
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(28.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn((
+                Node {
+                    width: Val::Px(360.0),
+                    height: Val::Px(20.0),
+                    padding: UiRect::all(Val::Px(3.0)),
+                    border: UiRect::all(Val::Px(2.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.06, 0.05, 0.06, 0.85)),
+                BorderColor::all(Color::srgb(0.55, 0.45, 0.3)),
+            ))
+            .with_children(|frame| {
+                frame.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(3.0),
+                        top: Val::Px(3.0),
+                        bottom: Val::Px(3.0),
+                        width: Val::Percent(100.0),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb(1.0, 0.85, 0.55)),
+                    HpGhost { value: 1.0, hold: 0.0, last: 1.0 },
+                ));
+                frame.spawn((
+                    Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+                    BackgroundColor(Color::srgb(0.78, 0.13, 0.12)),
+                    HpFill,
+                ));
+                frame.spawn((
+                    Text::new("100"),
+                    TextFont { font: fx.font_bold.clone().into(), font_size: FontSize::Px(13.0), ..default() },
+                    TextColor(Color::WHITE),
+                    TextShadow { offset: Vec2::new(1.0, 1.0), color: Color::srgba(0.0, 0.0, 0.0, 0.8) },
+                    Node { position_type: PositionType::Absolute, left: Val::Px(150.0), top: Val::Px(0.0), ..default() },
+                    HpText,
+                ));
+            });
+        });
     commands.spawn((
         Text::new(
             "WASD — бег · Пробел — прыжок · Shift — кувырок\n\
@@ -74,5 +170,55 @@ fn combo_text(
         color.0.set_alpha((combo.timer / 0.5).min(1.0));
     } else {
         text.0.clear();
+    }
+}
+
+fn hp_bar(
+    time: Res<Time<Real>>,
+    player: Query<&Player>,
+    mut fill: Query<&mut Node, (With<HpFill>, Without<HpGhost>)>,
+    mut ghost: Query<(&mut Node, &mut HpGhost), Without<HpFill>>,
+    mut text: Query<&mut Text, With<HpText>>,
+) {
+    let Ok(p) = player.single() else { return };
+    let frac = (p.hp / p.max_hp).clamp(0.0, 1.0);
+    if let Ok(mut n) = fill.single_mut() {
+        n.width = Val::Percent(frac * 100.0);
+    }
+    if let Ok((mut n, mut g)) = ghost.single_mut() {
+        let dt = time.delta_secs();
+        if frac < g.last {
+            g.hold = 0.45; // после удара призрак держится, потом стекает
+        }
+        g.last = frac;
+        if frac > g.value {
+            g.value = frac;
+        } else if g.hold > 0.0 {
+            g.hold -= dt;
+        } else {
+            g.value = (g.value - dt * 0.6).max(frac);
+        }
+        n.width = Val::Px((360.0 - 10.0) * g.value);
+    }
+    if let Ok(mut t) = text.single_mut() {
+        t.0 = format!("{} / {}", p.hp.ceil() as i32, p.max_hp as i32);
+    }
+}
+
+fn vignette(
+    time: Res<Time<Real>>,
+    mut flash: ResMut<HurtFlash>,
+    player: Query<&Player>,
+    mut q: Query<&mut BackgroundGradient, With<Vignette>>,
+) {
+    flash.0 = (flash.0 - time.delta_secs() * 2.2).max(0.0);
+    // на низком здоровье края экрана слегка пульсируют
+    let low = player
+        .single()
+        .map(|p| if p.dead <= 0.0 && p.hp / p.max_hp < 0.3 { 0.18 + 0.1 * (time.elapsed_secs() * 5.0).sin() } else { 0.0 })
+        .unwrap_or(0.0);
+    let a = flash.0.max(low);
+    if let Ok(mut g) = q.single_mut() {
+        *g = vignette_gradient(a);
     }
 }

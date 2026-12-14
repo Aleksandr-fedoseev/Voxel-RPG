@@ -33,6 +33,27 @@ impl Attack {
     }
 }
 
+/// Атака врага: замах (телеграф) → удар → восстановление.
+#[derive(Deserialize, Clone)]
+pub struct EnemyAttack {
+    pub range: f32,
+    pub windup: f32,
+    pub strike: f32,
+    pub recover: f32,
+    pub cooldown: f32,
+    pub damage: f32,
+    pub arc_deg: f32,
+    pub lunge: f32,
+    pub knockback: f32,
+    pub lift: f32,
+    /// Радиус зоны удара о землю (тролль); 0 — обычный удар в конусе.
+    #[serde(default)]
+    pub radius: f32,
+    /// Насколько впереди врага центр зоны удара.
+    #[serde(default)]
+    pub ahead: f32,
+}
+
 #[derive(Resource, Deserialize, Clone)]
 pub struct Tuning {
     pub move_speed: f32,
@@ -59,6 +80,16 @@ pub struct Tuning {
     pub respawn: f32,
     pub spark_count: usize,
     pub death_cubes_max: usize,
+    pub hero_hp: f32,
+    pub hero_regen: f32,
+    pub regen_delay: f32,
+    pub hurt_iframes: f32,
+    pub hero_respawn: f32,
+    pub evade_slowmo: f32,
+    pub evade_speed: f32,
+    pub goblin_max_attackers: usize,
+    pub goblin_attack: EnemyAttack,
+    pub troll_attack: EnemyAttack,
 }
 
 pub fn plugin(app: &mut App) {

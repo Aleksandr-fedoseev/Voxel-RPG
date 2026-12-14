@@ -12,6 +12,7 @@ use crate::model::srgb_lin;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<HitStop>()
+        .init_resource::<SlowMo>()
         .init_resource::<Trauma>()
         .add_systems(PreStartup, setup)
         .add_systems(First, apply_hitstop)
@@ -21,6 +22,13 @@ pub fn plugin(app: &mut App) {
 /// Заморозка кадра при попадании (секунды реального времени).
 #[derive(Resource, Default)]
 pub struct HitStop(pub f32);
+
+/// Замедление времени (награда за уклонение): секунды реального времени и скорость.
+#[derive(Resource, Default)]
+pub struct SlowMo {
+    pub time: f32,
+    pub speed: f32,
+}
 
 /// «Травма» камеры: тряска ∝ травме², затухает.
 #[derive(Resource, Default)]
@@ -117,10 +125,19 @@ fn setup(
     ));
 }
 
-fn apply_hitstop(mut stop: ResMut<HitStop>, real: Res<Time<Real>>, mut virt: ResMut<Time<Virtual>>) {
+fn apply_hitstop(
+    mut stop: ResMut<HitStop>,
+    mut slow: ResMut<SlowMo>,
+    real: Res<Time<Real>>,
+    mut virt: ResMut<Time<Virtual>>,
+) {
+    let dt = real.delta_secs();
     if stop.0 > 0.0 {
-        stop.0 -= real.delta_secs();
+        stop.0 -= dt;
         virt.set_relative_speed(0.04);
+    } else if slow.time > 0.0 {
+        slow.time -= dt;
+        virt.set_relative_speed(slow.speed.clamp(0.05, 1.0));
     } else {
         virt.set_relative_speed(1.0);
     }
@@ -218,12 +235,26 @@ pub struct WorldNumber {
     pub size: f32,
 }
 
+/// Урон по герою: красная цифра.
+pub fn hurt_number(commands: &mut Commands, fx: &FxAssets, pos: Vec3, value: i32) {
+    spawn_number(commands, fx, pos, format!("-{value}"), Color::srgb(1.0, 0.25, 0.2), 34.0);
+}
+
+/// Надпись над героем («Уклон!»).
+pub fn world_label(commands: &mut Commands, fx: &FxAssets, pos: Vec3, text: &str, color: Color) {
+    spawn_number(commands, fx, pos, text.to_string(), color, 26.0);
+}
+
 pub fn damage_number(commands: &mut Commands, fx: &FxAssets, pos: Vec3, value: i32, crit: bool) {
     let (text, color, size) = if crit {
         (format!("{value}!"), Color::srgb(1.0, 0.62, 0.15), 46.0)
     } else {
         (format!("{value}"), Color::srgb(1.0, 0.97, 0.9), 30.0)
     };
+    spawn_number(commands, fx, pos, text, color, size);
+}
+
+fn spawn_number(commands: &mut Commands, fx: &FxAssets, pos: Vec3, text: String, color: Color, size: f32) {
     let side = (fastrand::f32() - 0.5) * 2.0;
     commands.spawn((
         Text::new(text),

@@ -42,5 +42,19 @@
   "troll_speed": 1.1,
   "respawn": 3.0,
   "spark_count": 16,
-  "death_cubes_max": 700
+  "death_cubes_max": 700,
+
+  "hero_hp": 100,
+  "hero_regen": 5.0,
+  "regen_delay": 4.0,
+  "hurt_iframes": 0.5,
+  "hero_respawn": 2.5,
+  "evade_slowmo": 0.14,
+  "evade_speed": 0.3,
+
+  "goblin_max_attackers": 2,
+  "goblin_attack": { "range": 1.7, "windup": 0.45, "strike": 0.12, "recover": 0.5, "cooldown": 1.6,
+    "damage": 8, "arc_deg": 110, "lunge": 5.5, "knockback": 4.5, "lift": 2.0 },
+  "troll_attack": { "range": 3.6, "windup": 1.0, "strike": 0.16, "recover": 0.9, "cooldown": 2.6,
+    "damage": 28, "arc_deg": 360, "lunge": 0.0, "knockback": 9.0, "lift": 7.5, "radius": 2.8, "ahead": 2.2 }
 }

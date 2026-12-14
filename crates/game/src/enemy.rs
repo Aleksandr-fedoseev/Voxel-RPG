@@ -1,5 +1,6 @@
-//! Враги для тренировочной арены: гоблины и тролль. Идут к герою, получают удары
-//! (вспышка, отброс, подскок, цифры урона), при смерти разлетаются на свои воксели.
+//! Враги для тренировочной арены: гоблины и тролль. Идут к герою и атакуют
+//! (замах-телеграф → удар → восстановление), получают удары (вспышка, отброс, цифры урона),
+//! при смерти разлетаются на свои воксели.
 
 use bevy::prelude::*;
 
@@ -8,15 +9,15 @@ use crate::events::GameEvent;
 use crate::fx::{damage_number, shockwave, sparks, spawn_cube, FxAssets, HitStop, Trauma};
 use crate::hud::Combo;
 use crate::model::{load_json, spawn_parts, vox_material, ModelAsset, ModelData, Part};
-use crate::player::{Player, Rig, Strike};
-use crate::tuning::Tuning;
+use crate::player::{HeroDamage, Player, Rig, Strike};
+use crate::tuning::{EnemyAttack, Tuning};
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Respawns>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (ai, combat, animate, flash, respawn, hp_bars)
+            (ai, attack, combat, animate, flash, respawn, hp_bars)
                 .chain()
                 .after(crate::player::PlayerSet),
         );
@@ -26,6 +27,15 @@ pub fn plugin(app: &mut App) {
 pub enum Kind {
     Goblin,
     Troll,
+}
+
+/// Фаза атаки врага.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Atk {
+    Idle,
+    Windup,
+    Strike,
+    Recover,
 }
 
 #[derive(Component)]
@@ -46,6 +56,30 @@ pub struct Enemy {
     pub on_ground: bool,
     pub last_hit_dir: Vec3,
     pub bar: Option<Entity>,
+    pub atk: Atk,
+    pub atk_t: f32,
+    pub atk_cd: f32,
+    pub atk_dir: Vec3,
+    pub atk_hit: bool,
+    /// Центр зоны удара о землю (тролль).
+    pub atk_center: Vec3,
+    /// Круг-предупреждение на земле (тролль).
+    pub telegraph: Vec<Entity>,
+}
+
+/// Меши кругов-предупреждений.
+#[derive(Resource)]
+struct TelegraphAssets {
+    disc: Handle<Mesh>,
+    ring: Handle<Mesh>,
+}
+
+#[derive(Component)]
+struct Telegraph {
+    t: f32,
+    dur: f32,
+    radius: f32,
+    ring: bool,
 }
 
 #[derive(Resource)]
@@ -73,6 +107,10 @@ fn setup(
     let goblin = ModelAsset::new(load_json::<ModelData>("goblin.json"), &mut meshes);
     let troll = ModelAsset::new(load_json::<ModelData>("troll.json"), &mut meshes);
     let assets = EnemyAssets { goblin, troll };
+    commands.insert_resource(TelegraphAssets {
+        disc: meshes.add(Circle::new(1.0)),
+        ring: meshes.add(Annulus::new(0.9, 1.0)),
+    });
     for i in 0..tuning.goblin_count {
         let a = i as f32 / tuning.goblin_count as f32 * std::f32::consts::TAU;
         let p = Vec2::new(a.cos(), a.sin()) * (6.0 + (i % 2) as f32 * 2.5);
@@ -129,6 +167,13 @@ fn spawn_enemy(
             on_ground: true,
             last_hit_dir: Vec3::Z,
             bar: None,
+            atk: Atk::Idle,
+            atk_t: 0.0,
+            atk_cd: 1.0 + fastrand::f32() * 1.5,
+            atk_dir: Vec3::Z,
+            atk_hit: false,
+            atk_center: Vec3::ZERO,
+            telegraph: Vec::new(),
         },
     ));
     e
@@ -137,14 +182,15 @@ fn spawn_enemy(
 fn ai(
     time: Res<Time>,
     arena: Res<Arena>,
-    player: Query<&Transform, (With<Player>, Without<Enemy>)>,
+    player: Query<(&Transform, &Player), Without<Enemy>>,
     mut q: Query<(Entity, &mut Enemy, &mut Transform)>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    let Ok(pt) = player.single() else { return };
+    let Ok((pt, pl)) = player.single() else { return };
+    let hero_dead = pl.dead > 0.0;
     let positions: Vec<(Entity, Vec3, f32)> = q.iter().map(|(e, en, t)| (e, t.translation, en.radius)).collect();
     for (e, mut en, mut t) in &mut q {
         let to = pt.translation - t.translation;
@@ -152,8 +198,8 @@ fn ai(
         let dist = flat.length();
         en.stagger -= dt;
         let stop = en.radius + 1.0;
-        if en.stagger <= 0.0 && en.on_ground {
-            let want = if dist > stop { flat / dist * en.speed } else { Vec3::ZERO };
+        if en.stagger <= 0.0 && en.on_ground && en.atk == Atk::Idle {
+            let want = if dist > stop && !hero_dead { flat / dist * en.speed } else { Vec3::ZERO };
             let cur = Vec3::new(en.vel.x, 0.0, en.vel.z);
             let nv = cur.lerp(want, (6.0 * dt).min(1.0));
             en.vel.x = nv.x;
@@ -169,7 +215,7 @@ fn ai(
                 }
                 en.yaw += d * (6.0 * dt).min(1.0);
             }
-        } else if en.on_ground {
+        } else if en.on_ground && en.atk != Atk::Strike {
             let k = (1.0 - 7.0 * dt).max(0.0);
             en.vel.x *= k;
             en.vel.z *= k;
@@ -205,6 +251,191 @@ fn ai(
         t.rotation = Quat::from_rotation_y(en.yaw);
         let hs = Vec2::new(en.vel.x, en.vel.z).length();
         en.phase += hs * dt * if en.kind == Kind::Troll { 1.2 } else { 3.2 };
+    }
+}
+
+fn attack_cfg(tuning: &Tuning, kind: Kind) -> &EnemyAttack {
+    match kind {
+        Kind::Goblin => &tuning.goblin_attack,
+        Kind::Troll => &tuning.troll_attack,
+    }
+}
+
+fn clear_telegraph(commands: &mut Commands, en: &mut Enemy) {
+    for e in en.telegraph.drain(..) {
+        commands.entity(e).despawn();
+    }
+}
+
+/// Атаки врагов: замах с телеграфом → удар → восстановление. Удар по герою — сообщением HeroDamage.
+#[allow(clippy::too_many_arguments)]
+fn attack(
+    mut commands: Commands,
+    time: Res<Time>,
+    tuning: Res<Tuning>,
+    arena: Res<Arena>,
+    tel: Res<TelegraphAssets>,
+    mut fx: ResMut<FxAssets>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut trauma: ResMut<Trauma>,
+    mut events: MessageWriter<GameEvent>,
+    mut damage: MessageWriter<HeroDamage>,
+    player: Query<(&Transform, &Player), Without<Enemy>>,
+    mut q: Query<(&mut Enemy, &Transform)>,
+    mut tels: Query<(&mut Telegraph, &mut Transform, &MeshMaterial3d<StandardMaterial>), (Without<Enemy>, Without<Player>)>,
+) {
+    let dt = time.delta_secs();
+    let Ok((pt, pl)) = player.single() else { return };
+    let hero_dead = pl.dead > 0.0;
+    let hero = pt.translation;
+    let mut attackers = q
+        .iter()
+        .filter(|(en, _)| en.kind == Kind::Goblin && matches!(en.atk, Atk::Windup | Atk::Strike))
+        .count();
+    for (mut en, t) in &mut q {
+        let cfg = attack_cfg(&tuning, en.kind).clone();
+        en.atk_cd -= dt;
+        let to = hero - t.translation;
+        let flat = Vec3::new(to.x, 0.0, to.z);
+        let dist = flat.length();
+        let dir_to = if dist > 1e-3 { flat / dist } else { en.atk_dir };
+        let goblin = en.kind == Kind::Goblin;
+        match en.atk {
+            Atk::Idle => {
+                let slot = !goblin || attackers < tuning.goblin_max_attackers;
+                if !hero_dead && slot && en.atk_cd <= 0.0 && en.stagger <= 0.0 && en.on_ground && dist <= cfg.range {
+                    en.atk = Atk::Windup;
+                    en.atk_t = 0.0;
+                    en.atk_dir = dir_to;
+                    en.atk_hit = false;
+                    if goblin {
+                        attackers += 1;
+                    }
+                    events.write(GameEvent::EnemyWindup { kind: en.kind, pos: t.translation });
+                    if cfg.radius > 0.0 {
+                        // круг-предупреждение там, куда придётся удар
+                        let c = t.translation + dir_to * cfg.ahead;
+                        let c = Vec3::new(c.x, arena.ground(c.x, c.z) + 0.04, c.z);
+                        en.atk_center = c;
+                        for ring in [false, true] {
+                            let mat = materials.add(StandardMaterial {
+                                base_color: Color::LinearRgba(LinearRgba::new(2.2, 0.25, 0.12, 0.0)),
+                                unlit: true,
+                                alpha_mode: AlphaMode::Blend,
+                                double_sided: true,
+                                cull_mode: None,
+                                ..default()
+                            });
+                            let e = commands
+                                .spawn((
+                                    Mesh3d(if ring { tel.ring.clone() } else { tel.disc.clone() }),
+                                    MeshMaterial3d(mat),
+                                    Transform::from_translation(c + Vec3::Y * if ring { 0.02 } else { 0.0 })
+                                        .with_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2))
+                                        .with_scale(Vec3::splat(0.01)),
+                                    Telegraph { t: 0.0, dur: cfg.windup, radius: cfg.radius, ring },
+                                ))
+                                .id();
+                            en.telegraph.push(e);
+                        }
+                    }
+                }
+            }
+            Atk::Windup => {
+                en.atk_t += dt;
+                // гоблина можно сбить с замаха ударом — награда за напор
+                if hero_dead || (goblin && en.stagger > 0.0) {
+                    en.atk = Atk::Idle;
+                    en.atk_cd = if hero_dead { 2.0 } else { cfg.cooldown * 0.6 };
+                    clear_telegraph(&mut commands, &mut en);
+                    continue;
+                }
+                if goblin {
+                    let k = (3.0 * dt).min(1.0);
+                    en.atk_dir = en.atk_dir.lerp(dir_to, k).normalize_or_zero();
+                    en.yaw = en.atk_dir.x.atan2(en.atk_dir.z);
+                }
+                if en.atk_t >= cfg.windup {
+                    en.atk = Atk::Strike;
+                    en.atk_t = 0.0;
+                    events.write(GameEvent::EnemyStrike { kind: en.kind, pos: t.translation });
+                    if cfg.lunge > 0.0 {
+                        let v = en.atk_dir * cfg.lunge;
+                        en.vel.x = v.x;
+                        en.vel.z = v.z;
+                    }
+                }
+            }
+            Atk::Strike => {
+                en.atk_t += dt;
+                let hit_at = if goblin { cfg.strike * 0.5 } else { cfg.strike };
+                if !en.atk_hit && en.atk_t >= hit_at {
+                    en.atk_hit = true;
+                    if cfg.radius > 0.0 {
+                        // тролль: дубина о землю
+                        let c = en.atk_center;
+                        shockwave(&mut commands, &fx, &mut materials, c, cfg.radius * 1.15);
+                        let dust = fx.color(&mut materials, [140, 110, 78]);
+                        for i in 0..34 {
+                            let ang = i as f32 / 34.0 * std::f32::consts::TAU;
+                            let d = Vec3::new(ang.cos(), 0.0, ang.sin());
+                            spawn_cube(&mut commands, &fx, dust.clone(), c + d * 0.8 + Vec3::Y * 0.1,
+                                d * (5.0 + fastrand::f32() * 4.0) + Vec3::Y * (3.0 + fastrand::f32() * 4.0),
+                                0.14 + fastrand::f32() * 0.12, 0.9, true);
+                        }
+                        trauma.0 = (trauma.0 + 0.75).min(1.0);
+                        clear_telegraph(&mut commands, &mut en);
+                        let d = Vec2::new(hero.x - c.x, hero.z - c.z);
+                        if !hero_dead && d.length() <= cfg.radius + 0.3 {
+                            let dir = Vec3::new(d.x, 0.0, d.y).normalize_or(en.atk_dir);
+                            damage.write(HeroDamage {
+                                amount: cfg.damage * (0.9 + fastrand::f32() * 0.2),
+                                dir,
+                                knockback: cfg.knockback,
+                                lift: cfg.lift,
+                            });
+                        }
+                    } else {
+                        let ok = dist <= cfg.range + 0.4
+                            && dir_to.dot(en.atk_dir) >= (cfg.arc_deg.to_radians() * 0.5).cos();
+                        if !hero_dead && ok {
+                            damage.write(HeroDamage {
+                                amount: cfg.damage * (0.9 + fastrand::f32() * 0.2),
+                                dir: dir_to,
+                                knockback: cfg.knockback,
+                                lift: cfg.lift,
+                            });
+                        }
+                    }
+                }
+                if en.atk_t >= cfg.strike {
+                    en.atk = Atk::Recover;
+                    en.atk_t = 0.0;
+                }
+            }
+            Atk::Recover => {
+                en.atk_t += dt;
+                if en.atk_t >= cfg.recover {
+                    en.atk = Atk::Idle;
+                    en.atk_cd = cfg.cooldown * (0.8 + fastrand::f32() * 0.4);
+                }
+            }
+        }
+    }
+    // круги-предупреждения: растут к моменту удара и пульсируют
+    for (mut tg, mut tr, mat) in &mut tels {
+        tg.t += dt;
+        let k = (tg.t / tg.dur).clamp(0.0, 1.0);
+        let pulse = 0.5 + 0.5 * (tg.t * 16.0).sin();
+        let (r, a) = if tg.ring {
+            (tg.radius, 0.55 + 0.35 * pulse)
+        } else {
+            (tg.radius * (0.15 + 0.85 * k), 0.16 + 0.16 * k + 0.08 * pulse)
+        };
+        tr.scale = Vec3::new(r, r, 1.0);
+        if let Some(mut m) = materials.get_mut(&mat.0) {
+            m.base_color = Color::LinearRgba(LinearRgba::new(2.2, 0.25, 0.12, a));
+        }
     }
 }
 
@@ -271,7 +502,7 @@ fn combat(
             let lift = Vec3::Y * a.lift / en.mass.sqrt();
             en.vel += dir * kb + lift;
             en.on_ground = false;
-            en.stagger = 0.45;
+            en.stagger = if en.kind == Kind::Troll { 0.15 } else { 0.45 };
             en.flash = 0.12;
             en.last_hit_dir = dir;
             let hit_at = t.translation + Vec3::Y * en.height * 0.55 - dir * en.radius * 0.6;
@@ -295,6 +526,7 @@ fn combat(
                 if let Some(b) = en.bar.take() {
                     commands.entity(b).despawn();
                 }
+                clear_telegraph(&mut commands, &mut en);
                 commands.entity(e).despawn();
                 respawns.0.push((tuning.respawn, en.kind));
                 events.write(GameEvent::Kill { kind: en.kind, pos: t.translation });
@@ -356,8 +588,48 @@ fn explode(
     sparks(commands, fx, center, en.last_hit_dir, 30, true);
 }
 
-fn animate(q: Query<(&Enemy, &Rig)>, mut parts: Query<(&Part, &mut Transform)>) {
+/// Поза атаки: (наклон тела, смещение и поворот правой руки, поворот левой руки).
+fn attack_pose(en: &Enemy, cfg: &EnemyAttack) -> Option<(f32, Vec3, f32, f32)> {
+    let sm = |u: f32| {
+        let u = u.clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    };
+    let troll = en.kind == Kind::Troll;
+    // ключевые позы: замах и удар
+    let (wind_lean, wind_off, wind_rot, wind_l) = if troll {
+        (-0.25, Vec3::new(0.0, 0.05, 0.0), 2.6, 2.2)
+    } else {
+        (-0.35, Vec3::new(0.0, 0.22, -0.12), -1.3, 0.0)
+    };
+    let (hit_lean, hit_off, hit_rot, hit_l) = if troll {
+        (0.35, Vec3::new(0.0, -0.05, 0.1), -0.9, -0.7)
+    } else {
+        (0.4, Vec3::new(0.0, 0.05, 0.38), 1.5, 0.0)
+    };
+    let lerp = |a: f32, b: f32, u: f32| a + (b - a) * u;
+    match en.atk {
+        Atk::Idle => None,
+        Atk::Windup => {
+            let u = sm(en.atk_t / cfg.windup);
+            // мелкая дрожь в конце замаха — «сейчас ударит»
+            let shake = if u > 0.7 { (en.atk_t * 60.0).sin() * 0.03 } else { 0.0 };
+            Some((wind_lean * u, wind_off * u, wind_rot * u + shake, wind_l * u))
+        }
+        Atk::Strike => {
+            let u = (en.atk_t / cfg.strike).clamp(0.0, 1.0);
+            let u = if troll { u * u } else { u * u * 0.6 + u * 0.4 };
+            Some((lerp(wind_lean, hit_lean, u), wind_off.lerp(hit_off, u), lerp(wind_rot, hit_rot, u), lerp(wind_l, hit_l, u)))
+        }
+        Atk::Recover => {
+            let u = sm(en.atk_t / cfg.recover);
+            Some((hit_lean * (1.0 - u), hit_off * (1.0 - u), hit_rot * (1.0 - u), hit_l * (1.0 - u)))
+        }
+    }
+}
+
+fn animate(tuning: Res<Tuning>, q: Query<(&Enemy, &Rig)>, mut parts: Query<(&Part, &mut Transform)>) {
     for (en, rig) in &q {
+        let pose = attack_pose(en, attack_cfg(&tuning, en.kind));
         let s = (Vec2::new(en.vel.x, en.vel.z).length() / en.speed.max(0.1)).min(1.3);
         let sw = en.phase.sin();
         let troll = en.kind == Kind::Troll;
@@ -372,22 +644,47 @@ fn animate(q: Query<(&Enemy, &Rig)>, mut parts: Query<(&Part, &mut Transform)>) 
             }
         };
         let bob = sw.abs() * if troll { 0.12 } else { 0.06 } * s;
-        set(Some(rig.body), Vec3::Y * bob, Quat::from_rotation_x(-st * 0.9) * Quat::from_rotation_z(sw * 0.05 * s));
-        set(rig.leg_l, Vec3::ZERO, Quat::from_rotation_x(-amp * sw * s));
-        set(rig.leg_r, Vec3::ZERO, Quat::from_rotation_x(amp * sw * s));
+        let lean = pose.map(|p| p.0).unwrap_or(0.0);
+        set(
+            Some(rig.body),
+            Vec3::Y * bob,
+            Quat::from_rotation_x(lean - st * 0.9) * Quat::from_rotation_z(sw * 0.05 * s),
+        );
+        if pose.is_some() {
+            // стойка: ноги врозь
+            set(rig.leg_l, Vec3::ZERO, Quat::from_rotation_x(-0.35));
+            set(rig.leg_r, Vec3::ZERO, Quat::from_rotation_x(0.3));
+        } else {
+            set(rig.leg_l, Vec3::ZERO, Quat::from_rotation_x(-amp * sw * s));
+            set(rig.leg_r, Vec3::ZERO, Quat::from_rotation_x(amp * sw * s));
+        }
         let hs = if troll { 0.25 } else { 0.12 };
-        set(rig.hand_l, Vec3::new(0.0, st * 0.3, -hs * sw * s), Quat::IDENTITY);
-        set(rig.hand_r, Vec3::new(0.0, st * 0.3, hs * sw * s), Quat::IDENTITY);
+        match pose {
+            Some((_, off, rot, lrot)) => {
+                if troll {
+                    set(rig.hand_l, Vec3::ZERO, Quat::from_rotation_x(lrot));
+                } else {
+                    set(rig.hand_l, Vec3::new(0.0, 0.05, 0.1), Quat::IDENTITY);
+                }
+                set(rig.hand_r, off, Quat::from_rotation_x(rot));
+            }
+            None => {
+                set(rig.hand_l, Vec3::new(0.0, st * 0.3, -hs * sw * s), Quat::IDENTITY);
+                set(rig.hand_r, Vec3::new(0.0, st * 0.3, hs * sw * s), Quat::IDENTITY);
+            }
+        }
         set(rig.head, Vec3::ZERO, Quat::from_rotation_x(-st * 0.6));
     }
 }
 
-fn flash(q: Query<&Enemy>, time: Res<Time>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let _ = time;
+fn flash(q: Query<&Enemy>, mut materials: ResMut<Assets<StandardMaterial>>) {
     for en in &q {
         if let Some(mut m) = materials.get_mut(&en.mat) {
             let k = (en.flash / 0.12).clamp(0.0, 1.0);
-            m.emissive = LinearRgba::rgb(5.0 * k, 5.0 * k, 5.0 * k);
+            // замах подсвечивается тёплым мерцанием — игрок читает «сейчас ударит»
+            let w = if en.atk == Atk::Windup { 0.55 + 0.45 * (en.atk_t * 28.0).sin() } else { 0.0 };
+            let (wr, wg, wb) = if en.kind == Kind::Troll { (0.28, 0.07, 0.01) } else { (1.4, 1.0, 0.08) };
+            m.emissive = LinearRgba::rgb(5.0 * k + wr * w, 5.0 * k + wg * w, 5.0 * k + wb * w);
         }
     }
 }

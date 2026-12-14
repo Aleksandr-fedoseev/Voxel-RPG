@@ -7,14 +7,19 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::arena::Arena;
 use crate::events::GameEvent;
-use crate::fx::{Trail, Trauma};
+use crate::fx::{hurt_number, sparks, spawn_cube, world_label, FxAssets, SlowMo, Trail, Trauma};
 use crate::model::{load_json, spawn_parts, v2b, vox_material, ModelAsset, ModelData, Part};
 use crate::tuning::Tuning;
 
 pub fn plugin(app: &mut App) {
     app.add_message::<Strike>()
+        .add_message::<HeroDamage>()
+        .init_resource::<HurtFlash>()
         .add_systems(Startup, setup)
-        .add_systems(Update, (mouse_look, control, animate, camera_follow).chain().in_set(PlayerSet))
+        .add_systems(
+            Update,
+            (mouse_look, take_damage, control, animate, camera_follow).chain().in_set(PlayerSet),
+        )
         .add_systems(
             PostUpdate,
             sample_trail.after(bevy::transform::TransformSystems::Propagate),
@@ -47,7 +52,33 @@ pub struct Player {
     pub phase: f32,
     pub speed01: f32,
     pub idle_t: f32,
+    pub hp: f32,
+    pub max_hp: f32,
+    /// Неуязвимость после попадания (с).
+    pub invuln: f32,
+    /// Таймер позы «вздрогнул» после удара (с).
+    pub hurt: f32,
+    pub since_hurt: f32,
+    /// >0 — герой мёртв, отсчёт до возрождения (с).
+    pub dead: f32,
 }
+
+/// Удар врага по герою (пишет enemy.rs, применяет take_damage).
+#[derive(Message, Clone)]
+pub struct HeroDamage {
+    pub amount: f32,
+    pub dir: Vec3,
+    pub knockback: f32,
+    pub lift: f32,
+}
+
+/// Красная вспышка по краям экрана при уроне (1 → 0), её рисует hud.rs.
+#[derive(Resource, Default)]
+pub struct HurtFlash(pub f32);
+
+/// Воксели частей героя (локально) — для разлёта при смерти.
+#[derive(Resource)]
+struct HeroCubes(Vec<(Entity, Vec<(Vec3, [i32; 3])>)>);
 
 /// Части модели по ролям (для героя и врагов).
 #[derive(Component, Clone)]
@@ -82,6 +113,7 @@ impl Rig {
 pub struct HeroInfo {
     pub shoulder: Vec3,
     pub reach: f32,
+    pub mat: Handle<StandardMaterial>,
 }
 
 #[derive(Resource)]
@@ -95,6 +127,13 @@ pub struct CamRig {
 /// Автоатака для кадров самопроверки (VOXEL_AUTOATTACK).
 #[derive(Resource)]
 pub struct AutoAttack {
+    pub every: f32,
+    pub t: f32,
+}
+
+/// Автокувырок для кадров самопроверки уклонения (VOXEL_AUTODODGE).
+#[derive(Resource)]
+pub struct AutoDodge {
     pub every: f32,
     pub t: f32,
 }
@@ -118,7 +157,7 @@ fn setup(
     let data: ModelData = load_json("hero.json");
     let asset = ModelAsset::new(data, &mut meshes);
     let mat = vox_material(&mut materials);
-    let start = Vec3::new(0.0, arena.ground(0.0, -3.0), -3.0);
+    let start = spawn_point(&arena);
     let player = commands
         .spawn((
             Transform::from_translation(start),
@@ -138,6 +177,12 @@ fn setup(
                 phase: 0.0,
                 speed01: 0.0,
                 idle_t: 0.0,
+                hp: tuning.hero_hp,
+                max_hp: tuning.hero_hp,
+                invuln: 0.0,
+                hurt: 0.0,
+                since_hurt: 99.0,
+                dead: 0.0,
             },
         ))
         .id();
@@ -149,7 +194,10 @@ fn setup(
             ChildOf(player),
         ))
         .id();
-    let ents = spawn_parts(&mut commands, &asset, mat, body);
+    let ents = spawn_parts(&mut commands, &asset, mat.clone(), body);
+    commands.insert_resource(HeroCubes(
+        asset.parts.iter().zip(&ents).map(|(p, e)| (*e, p.cubes.clone())).collect(),
+    ));
     let rig = Rig::from_parts(body, &asset, &ents);
     commands.entity(player).insert(rig);
 
@@ -157,11 +205,110 @@ fn setup(
     let sh = Vec3::from_array(asset.data.shoulder_r.unwrap_or([-6.5, 0.0, 12.0]));
     let shoulder = v2b((sh - Vec3::from_array(torso.pivot)) * asset.data.scale);
     let reach = asset.parts.iter().find(|p| p.name == "weapon").map(|p| p.reach).unwrap_or(1.0);
-    commands.insert_resource(HeroInfo { shoulder, reach });
+    commands.insert_resource(HeroInfo { shoulder, reach, mat });
+    if std::env::var("VOXEL_AUTODODGE").is_ok() {
+        commands.insert_resource(AutoDodge { every: 0.55, t: 2.0 });
+    }
     commands.insert_resource(CamRig { yaw: 0.0, pitch: 0.42, dist: tuning.cam_distance, focus: start });
     if let Ok(mut c) = window.single_mut() {
         c.grab_mode = CursorGrabMode::Locked;
         c.visible = false;
+    }
+}
+
+fn spawn_point(arena: &Arena) -> Vec3 {
+    Vec3::new(0.0, arena.ground(0.0, -3.0), -3.0)
+}
+
+/// Удары врагов по герою: уклонение кувырком, урон, неуязвимость, смерть.
+#[allow(clippy::too_many_arguments)]
+fn take_damage(
+    mut commands: Commands,
+    time: Res<Time>,
+    tuning: Res<Tuning>,
+    hero: Res<HeroInfo>,
+    cubes: Res<HeroCubes>,
+    mut msgs: MessageReader<HeroDamage>,
+    mut q: Query<(&mut Player, &Transform, &Rig)>,
+    mut fx: ResMut<FxAssets>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut trauma: ResMut<Trauma>,
+    mut slow: ResMut<SlowMo>,
+    mut flash: ResMut<HurtFlash>,
+    mut events: MessageWriter<GameEvent>,
+    gts: Query<&GlobalTransform>,
+    mut vis: Query<&mut Visibility>,
+) {
+    let dt = time.delta_secs();
+    let Ok((mut p, tr, rig)) = q.single_mut() else { return };
+    p.invuln -= dt;
+    p.hurt -= dt;
+    p.since_hurt += dt;
+    if p.dead <= 0.0 && p.since_hurt > tuning.regen_delay {
+        p.hp = (p.hp + tuning.hero_regen * dt).min(p.max_hp);
+    }
+    let mut evaded = false;
+    for m in msgs.read() {
+        if p.dead > 0.0 {
+            continue;
+        }
+        if p.state == PState::Dodge {
+            // кувырок = неуязвимость; награда — замедление времени
+            if !evaded {
+                evaded = true;
+                events.write(GameEvent::Evaded { pos: tr.translation });
+                world_label(&mut commands, &fx, tr.translation + Vec3::Y * 2.1, "Уклон!", Color::srgb(0.6, 0.9, 1.0));
+                sparks(&mut commands, &fx, tr.translation + Vec3::Y * 0.8, Vec3::Y, 14, false);
+                slow.time = tuning.evade_slowmo;
+                slow.speed = tuning.evade_speed;
+            }
+            continue;
+        }
+        if p.invuln > 0.0 {
+            continue;
+        }
+        p.hp -= m.amount;
+        p.vel += m.dir * m.knockback + Vec3::Y * m.lift;
+        p.on_ground = false;
+        p.invuln = tuning.hurt_iframes;
+        p.hurt = 0.3;
+        p.since_hurt = 0.0;
+        p.state = PState::Normal; // удар прерывает атаку героя
+        p.queued = false;
+        trauma.0 = (trauma.0 + 0.5).min(1.0);
+        flash.0 = 1.0;
+        hurt_number(&mut commands, &fx, tr.translation + Vec3::Y * 2.0, m.amount.round() as i32);
+        events.write(GameEvent::HeroHurt { amount: m.amount, pos: tr.translation });
+        if p.hp <= 0.0 {
+            p.hp = 0.0;
+            p.dead = tuning.hero_respawn;
+            events.write(GameEvent::HeroDeath { pos: tr.translation });
+            // герой разлетается на свои воксели
+            let center = tr.translation + Vec3::Y * 0.9;
+            for (e, list) in &cubes.0 {
+                let Ok(gt) = gts.get(*e) else { continue };
+                for (i, (local, c)) in list.iter().enumerate() {
+                    if i % 2 != 0 {
+                        continue;
+                    }
+                    let w = gt.transform_point(*local);
+                    let v = (w - center).normalize_or_zero() * (1.5 + fastrand::f32() * 3.0)
+                        + m.dir * (2.0 + fastrand::f32() * 3.0)
+                        + Vec3::Y * (2.5 + fastrand::f32() * 4.0);
+                    let mat = fx.color(&mut materials, *c);
+                    spawn_cube(&mut commands, &fx, mat, w, v, 0.085, 2.0 + fastrand::f32() * 1.2, true);
+                }
+            }
+            if let Ok(mut v) = vis.get_mut(rig.body) {
+                *v = Visibility::Hidden;
+            }
+            trauma.0 = 1.0;
+        }
+    }
+    // герой вспыхивает красным при попадании
+    if let Some(mut m) = materials.get_mut(&hero.mat) {
+        let k = (p.hurt / 0.3).clamp(0.0, 1.0);
+        m.emissive = LinearRgba::rgb(0.9 * k, 0.06 * k, 0.04 * k);
     }
 }
 
@@ -209,6 +356,7 @@ fn angle_lerp(a: f32, b: f32, k: f32) -> f32 {
 
 #[allow(clippy::too_many_arguments)]
 fn control(
+    mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -219,7 +367,11 @@ fn control(
     mut q: Query<(&mut Player, &mut Transform)>,
     window: Query<&CursorOptions, With<PrimaryWindow>>,
     mut auto: Option<ResMut<AutoAttack>>,
+    mut auto_dodge: Option<ResMut<AutoDodge>>,
     mut events: MessageWriter<GameEvent>,
+    fx: Res<FxAssets>,
+    rigs: Query<&Rig, With<Player>>,
+    mut vis: Query<&mut Visibility>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -227,6 +379,27 @@ fn control(
     }
     let captured = window.single().map(|c| !c.visible).unwrap_or(true);
     let Ok((mut p, mut tr)) = q.single_mut() else { return };
+    if p.dead > 0.0 {
+        // мёртв: ждём возрождения в центре арены
+        p.dead -= dt;
+        p.vel = Vec3::ZERO;
+        if p.dead <= 0.0 {
+            p.dead = 0.0;
+            p.hp = p.max_hp;
+            p.invuln = 1.5;
+            p.state = PState::Normal;
+            tr.translation = spawn_point(&arena);
+            if let Some(v) = rigs.single().ok().and_then(|r| vis.get_mut(r.body).ok()) {
+                let mut v = v;
+                *v = Visibility::Inherited;
+            }
+            for _ in 0..24 {
+                let v = Vec3::new(fastrand::f32() - 0.5, fastrand::f32() * 1.6, fastrand::f32() - 0.5) * 5.0;
+                spawn_cube(&mut commands, &fx, fx.spark.clone(), tr.translation + Vec3::Y * 0.6, v, 0.08, 0.6, false);
+            }
+        }
+        return;
+    }
     let fwd = flat_forward(cam.yaw);
     let right = Vec3::new(-cam.yaw.cos(), 0.0, cam.yaw.sin());
     let mut input = Vec3::ZERO;
@@ -246,8 +419,16 @@ fn control(
     p.dodge_cd -= dt;
     p.since_attack += dt;
 
+    let mut dodge = keys.just_pressed(KeyCode::ShiftLeft);
+    if let Some(a) = auto_dodge.as_mut() {
+        a.t -= dt;
+        if a.t <= 0.0 {
+            a.t = a.every;
+            dodge = true;
+        }
+    }
     // кувырок отменяет удар — для отзывчивости
-    if keys.just_pressed(KeyCode::ShiftLeft) && p.dodge_cd <= 0.0 && p.state != PState::Dodge {
+    if dodge && p.dodge_cd <= 0.0 && p.state != PState::Dodge {
         let dir = if input != Vec3::ZERO { input } else { flat_forward(p.yaw) };
         p.state = PState::Dodge;
         p.t = 0.0;
@@ -490,6 +671,12 @@ fn animate(
         PState::Normal => {}
     }
 
+    if p.hurt > 0.0 {
+        let k = (p.hurt / 0.3).clamp(0.0, 1.0);
+        torso_rot = Quat::from_rotation_x(-0.5 * k) * torso_rot;
+        head_rot = Quat::from_rotation_x(-0.35 * k) * head_rot;
+        hand_l_off += Vec3::new(0.0, 0.12 * k, 0.08 * k);
+    }
     if let Ok((_, mut t)) = parts.get_mut(rig.body) {
         t.translation = body_off;
         t.rotation = body_rot;
