@@ -133,6 +133,7 @@ def base_body(R, m, leg_slot, leg_sh, torso_slot, torso_sh, boot_slot, boot_sh, 
     # таз и грудь: скруглённые рёбра
     m.box(-w, -3, hip, w, 2, hip + 2, torso_slot, torso_sh, torso_j, bevel=1, shf=torso_shf)
     m.box(-c, -3, hip + 3, c, 2, top, torso_slot, torso_sh, torso_j, bevel=2, shf=torso_shf)
+    m.box(-c - 1, -3, top - 2, c + 1, 2, top, torso_slot, torso_sh, torso_j, bevel=2, shf=torso_shf)
     m.box(-c + 1, -3, top, c - 1, 2, top, torso_slot, torso_sh + 1, torso_j, bevel=1)
 
 
@@ -140,12 +141,11 @@ def hand_z(R):
     return R["top"] - 6
 
 
-def arms(R, m, cap, cap_sh, hand, hand_sh, cuff=None, cuff_sh=0):
-    """Как в Cube World/Trove: рук нет — накладка на плече и крупная парящая кисть 4×4×4 у груди."""
-    c, top = R["c"], R["top"]
+def arms(R, m, hand, hand_sh, cuff=None, cuff_sh=0):
+    """Как в Cube World/Trove: рук нет — крупная парящая кисть 4×4×4 у груди, под скруглённым плечом."""
+    c = R["c"]
     hz = hand_z(R)
     for s in (-1, 1):
-        m.box(s * (c + 1), -2, top - 2, s * (c + 1), 1, top, cap, cap_sh, 0.15, bevel=1)
         ha, hb = sorted((s * (c + 2), s * (c + 5)))
         m.box(ha, -2, hz, hb, 1, hz + 3, hand, hand_sh, 0.05, bevel=3)
         if cuff:
@@ -156,9 +156,9 @@ def outfit_wanderer(R):
     m = SM(11)
     hip, top, c, w = R["hip"], R["top"], R["c"], R["w"]
     base_body(R, m, "cloth2", -3, "cloth2", 0, "leather", 0)
-    arms(R, m, "cloth2", 0, "skin", 0, "leather", -1)
+    arms(R, m, "skin", 0, "leather", -1)
     # жилет поверх рубахи: открыт спереди по центру
-    m.paint(lambda x, y, z: abs(x) <= c and hip + 2 <= z <= top - 1 and not (y == -3 and abs(x) <= 1), "cloth1", 0, 0.2)
+    m.paint(lambda x, y, z: abs(x) <= c + 1 and hip + 2 <= z <= top - 1 and not (y == -3 and abs(x) <= 1), "cloth1", 0, 0.2)
     m.paint(lambda x, y, z: z == hip + 2 and y == -3 and abs(x) >= 2, "cloth1", -1)
     m.box(-1, -3, top - 1, 1, -3, top, "skin", 0)              # вырез ворота
     m.set(0, -3, top - 2, "skin", -1)
@@ -176,7 +176,7 @@ def outfit_mercenary(R):
     hip, top, c, w = R["hip"], R["top"], R["c"], R["w"]
     base_body(R, m, "cloth1", -2, "cloth1", 0, "leather", -1, boot_top=min(3, hip - 2),
               torso_shf=lambda x, y, z: -1 if (z - hip) % 2 else 0)   # стёганка
-    arms(R, m, "cloth1", -1, "leather", -1, "leather", 1)
+    arms(R, m, "leather", -1, "leather", 1)
     # кожаная перевязь через грудь (спереди и сзади)
     span = top - (hip + 2)
     for i in range(span + 1):
@@ -190,11 +190,9 @@ def outfit_mercenary(R):
     m.set(0, -4, hip + 1, "metal", 1)
     # набедренные щитки
     m.sym(1, -3, hip - 2, R["legw"], -3, hip, "leather", 0, 0.1)
-    # большой левый наплечник с заклёпками, правое плечо — стёганое
-    m.box(-c - 2, -3, top - 2, -c + 1, 2, top + 1, "leather", 0, 0.1, bevel=2)
-    m.box(-c - 2, -3, top - 2, -c + 1, 2, top - 2, "leather", -2, 0, bevel=2)
-    for y in (-2, 1):
-        m.set(-c - 3, y, top - 1, "metal", 1)
+    # кожаный наплечник на левом плече — прилегает к торсу
+    m.box(-c - 1, -4, top - 2, -c + 2, 3, top, "leather", 0, 0.1, bevel=2)
+    m.box(-c - 1, -4, top - 2, -c + 2, 3, top - 2, "leather", -2, 0, bevel=2)
     return m
 
 
@@ -203,7 +201,7 @@ def outfit_guard(R):
     hip, top, c, lw = R["hip"], R["top"], R["c"], R["legw"]
     chk = lambda x, y, z: -1 if (x + z) % 2 else -2          # кольчужная «шашечка»
     base_body(R, m, "metal", 0, "metal", 0, "metal", -1, torso_shf=chk)
-    arms(R, m, "metal", -2, "metal", 0, "metal", -1)
+    arms(R, m, "metal", 0, "metal", -1)
     m.paint(lambda x, y, z: 2 <= z < hip, "metal", 0)
     for k in list(m.v):
         x, y, z = k
@@ -226,10 +224,10 @@ def outfit_guard(R):
     m.set(0, -5, hip + 5, "gold", 0)
     # наплечники
     for s in (-1, 1):
-        x0, x1 = sorted((s * (c - 1), s * (c + 2)))
-        m.box(x0, -3, top - 2, x1, 2, top + 1, "metal", 0, 0, bevel=2)
-        m.box(x0, -3, top - 2, x1, 2, top - 2, "metal", -2, 0, bevel=2)
-        m.box(x0, -3, top + 1, x1, 2, top + 1, "metal", 1, 0, bevel=2)
+        x0, x1 = sorted((s * (c - 2), s * (c + 1)))
+        m.box(x0, -4, top - 2, x1, 3, top, "metal", 0, 0, bevel=2)
+        m.box(x0, -4, top - 2, x1, 3, top - 2, "metal", -2, 0, bevel=2)
+        m.box(x0, -4, top, x1, 3, top, "metal", 1, 0, bevel=2)
     return m
 
 
@@ -252,15 +250,12 @@ def head(R):
         m.box(min(s * 2, s * 3), f, ez + 1, max(s * 2, s * 3), f, ez + 1, "hair", -1)
         if R["sex"] == "f":
             m.set(s * 3, f, ez + 1, "dark", 1)
-    # нос
-    m.set(0, f, ez, "skin", 0)
+    # носа нет (как в Cube World/Trove), кроме дворфа — нос «картошкой»
     if R.get("nose") == "big":
-        m.box(-1, f - 1, ez - 2, 1, f - 1, ez - 1, "skin", 0, 0, bevel=3)
-        m.set(0, f - 2, ez - 1, "skin", 0)
-        m.box(-1, f - 1, ez - 2, 1, f - 1, ez - 2, "skin", -1, 0, bevel=3)
-    else:
-        m.set(0, f - 1, ez - 1, "skin", 0)
-        m.set(0, f - 1, ez - 2, "skin", -1)
+        m.box(-1, f - 1, ez - 2, 1, f - 1, ez - 1, "skin", 0)
+        m.box(-1, f - 1, ez - 2, 1, f - 1, ez - 2, "skin", -1)
+        m.box(0, f - 2, ez - 2, 0, f - 2, ez - 1, "skin", 0)
+        m.set(0, f - 2, ez - 1, "skin", 1)
     # рот
     m.box(-1, f, z0 + 1, 1, f, z0 + 1, "skin", -2 if R["sex"] == "f" else -3)
     # уши
@@ -284,7 +279,6 @@ def head(R):
         m.box(-1, f - 1, z0 + 1, 1, f - 1, z0 + 1, "skin", -3)
         for s in (-1, 1):
             m.box(s * 2, f - 2, z0 + 1, s * 2, f - 2, z0 + 2, "white", 0)   # клыки
-        m.set(0, f - 1, ez - 1, "skin", -1)
     return m
 
 
@@ -342,39 +336,38 @@ def hair(R, style):
 
 
 def beard(R, style):
+    """Цельные формы одного цвета с чёткими ступенями: усы светлее, низ темнее, рот открыт."""
     m = SM(41)
     z0, ez = R["z0"], R["ez"]
     f = -4
     if style == "none":
         return m
-    if style == "stubble":
-        for x in range(-3, 4):
-            for z in range(z0, z0 + 3):
-                if not (abs(x) <= 1 and z == z0 + 1) and m.rng.random() < 0.55:
-                    m.set(x, f, z, "hair", 0, 0.3)
-        for y in range(-3, 0):
-            for z in range(z0, ez):
-                if m.rng.random() < 0.5:
-                    m.sset(4, y, z, "hair", 0)
+    if style == "stubble":                          # аккуратная короткая борода по контуру челюсти
+        m.box(-3, f, z0, 3, f, z0, "hair", -1)
+        m.sym(3, f, z0 + 1, 3, f, z0 + 2, "hair", -1)
+        m.sym(4, -3, z0, 4, -1, ez - 2, "hair", -1)
+        m.box(-1, f, z0 + 1, 1, f, z0 + 1, "skin", -3)
         return m
     if style in ("short", "full"):
-        m.box(-2, f - 1, z0 - 1, 2, f - 1, z0 - 1, "hair", -1, 0.2)
-        m.box(-3, f - 1, z0, 3, f - 1, z0 + 1, "hair", 0, 0.2)
-        m.sym(2, f - 1, z0 + 2, 3, f - 1, z0 + 2, "hair", 0, 0.2)
-        m.box(-1, f - 1, z0 + 1, 1, f - 1, z0 + 1, "skin", -3)   # рот в бороде
-        m.box(-2, f - 1, z0 + 2, 2, f - 1, z0 + 2, "hair", 1)    # усы
-        m.sym(4, -3, z0, 4, -1, ez - 1, "hair", -1, 0.2)         # бакенбарды
-        m.sym(3, -4, z0, 3, -4, z0 + 2, "hair", -1, 0.2)
+        m.box(-3, f - 1, z0, 3, f - 1, z0 + 1, "hair", 0)      # борода вокруг рта
+        m.box(-2, f - 1, z0 - 1, 2, f - 1, z0 - 1, "hair", -1)
+        m.sym(3, f, z0 + 2, 3, f, ez - 2, "hair", 0)          # от висков к бороде
+        m.sym(4, -3, z0, 4, -1, ez - 1, "hair", 0)
+        m.box(-1, f - 1, z0 + 1, 1, f - 1, z0 + 1, "dark", 2)  # рот
+        m.box(-2, f - 1, z0 + 2, 2, f - 1, z0 + 2, "hair", 1)  # усы
     if style == "full":
-        for z, half in ((z0 - 2, 3), (z0 - 3, 3), (z0 - 4, 2), (z0 - 5, 2), (z0 - 6, 1)):
-            m.box(-half, f - 1, z, half, f, z, "hair", 0, 0.2, shf=lambda x, y, zz: 0 if x % 2 else -1)
-        m.box(-3, f - 1, z0 - 1, 3, f - 1, z0 - 1, "hair", 0, 0.2)
+        for z, half in ((z0 - 1, 3), (z0 - 2, 3), (z0 - 3, 2), (z0 - 4, 2), (z0 - 5, 1)):
+            m.box(-half, f - 1, z, half, f, z, "hair", 0 if z > z0 - 3 else -1)
+        m.box(-3, f - 2, z0 + 2, 3, f - 2, z0 + 2, "hair", 1)  # пышные усы
+        m.sset(3, f - 2, z0 + 1, "hair", 1)
     if style == "mustache":
-        m.box(-3, f - 1, z0 + 2, 3, f - 1, z0 + 2, "hair", 0, 0.1)
-        m.sset(3, f - 1, z0 + 1, "hair", -1)
-    if style == "goatee":
-        m.box(-1, f - 1, z0 - 1, 1, f - 1, z0, "hair", 0, 0.2)
         m.box(-2, f - 1, z0 + 2, 2, f - 1, z0 + 2, "hair", 0)
+        m.sset(3, f - 1, z0 + 1, "hair", 0)
+        m.sset(3, f - 1, z0, "hair", -1)
+    if style == "goatee":
+        m.box(-1, f - 1, z0 - 1, 1, f - 1, z0, "hair", 0)
+        m.box(-2, f - 1, z0 + 2, 2, f - 1, z0 + 2, "hair", 0)
+        m.box(-1, f - 1, z0 + 1, 1, f - 1, z0 + 1, "skin", -3)
     return m
 
 
@@ -427,7 +420,7 @@ def resolve(vox, pal):
 
 
 SHOWCASE = [  # (имя, раса, пол, одежда, волосы, борода, оружие, палитра)
-    ("human_wanderer", "human", "m", "wanderer", "short", "stubble", "sword", {}),
+    ("human_wanderer", "human", "m", "wanderer", "short", "short", "sword", {}),
     ("human_guard_f", "human", "f", "guard", "braids", "none", "sword",
      {"hair": "#b5722f", "cloth1": "#34486e", "skin": "#e2b48c"}),
     ("elf_ranger", "elf", "f", "mercenary", "long", "none", "bow",
