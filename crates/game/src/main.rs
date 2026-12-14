@@ -6,6 +6,7 @@
 
 mod arena;
 mod enemy;
+mod events;
 mod fx;
 mod hud;
 mod model;
@@ -41,7 +42,7 @@ fn main() {
             brightness: 900.0,
             ..default()
         })
-        .add_plugins((tuning::plugin, fx::plugin, arena::plugin, player::plugin, enemy::plugin, hud::plugin))
+        .add_plugins((tuning::plugin, events::plugin, fx::plugin, arena::plugin, player::plugin, enemy::plugin, hud::plugin))
         .add_systems(Startup, setup)
         .add_systems(Update, capture)
         .run();

@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::arena::Arena;
+use crate::events::GameEvent;
 use crate::fx::{Trail, Trauma};
 use crate::model::{load_json, spawn_parts, v2b, vox_material, ModelAsset, ModelData, Part};
 use crate::tuning::Tuning;
@@ -218,6 +219,7 @@ fn control(
     mut q: Query<(&mut Player, &mut Transform)>,
     window: Query<&CursorOptions, With<PrimaryWindow>>,
     mut auto: Option<ResMut<AutoAttack>>,
+    mut events: MessageWriter<GameEvent>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -253,6 +255,7 @@ fn control(
         p.yaw = dir.x.atan2(dir.z);
         p.dodge_cd = tuning.dodge_cooldown + tuning.dodge_time;
         p.queued = false;
+        events.write(GameEvent::Dodge { pos: tr.translation });
     }
 
     let mut click = captured && mouse.just_pressed(MouseButton::Left);
@@ -272,6 +275,7 @@ fn control(
                     0
                 };
                 start_attack(&mut p, next, &tuning, cam.yaw);
+                events.write(GameEvent::Swing { attack: next, pos: tr.translation });
             } else {
                 let target = input * tuning.move_speed;
                 let cur = Vec3::new(p.vel.x, 0.0, p.vel.z);
@@ -286,6 +290,7 @@ fn control(
                 if keys.just_pressed(KeyCode::Space) && p.on_ground {
                     p.vel.y = tuning.jump_vel;
                     p.on_ground = false;
+                    events.write(GameEvent::Jump { pos: tr.translation });
                 }
             }
         }
@@ -327,6 +332,7 @@ fn control(
             if p.queued && can_chain && swing_t >= a.swing * 0.9 {
                 let next = p.combo + 1;
                 start_attack(&mut p, next, &tuning, cam.yaw);
+                events.write(GameEvent::Swing { attack: next, pos: tr.translation });
             } else if p.t >= a.total() {
                 p.state = PState::Normal;
                 p.since_attack = 0.0;
@@ -348,6 +354,9 @@ fn control(
     let g = arena.ground_smooth(np.x, np.z, 0.15);
     if np.y <= g {
         np.y = g;
+        if p.vel.y < -6.0 && !p.on_ground {
+            events.write(GameEvent::Land { pos: np });
+        }
         if p.vel.y < 0.0 {
             p.vel.y = 0.0;
         }

@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use crate::arena::Arena;
+use crate::events::GameEvent;
 use crate::fx::{damage_number, shockwave, sparks, spawn_cube, FxAssets, HitStop, Trauma};
 use crate::hud::Combo;
 use crate::model::{load_json, spawn_parts, vox_material, ModelAsset, ModelData, Part};
@@ -21,7 +22,7 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Goblin,
     Troll,
@@ -223,6 +224,7 @@ fn combat(
     gts: Query<&GlobalTransform>,
     parts: Query<&Part>,
     arena: Res<Arena>,
+    mut events: MessageWriter<GameEvent>,
 ) {
     for s in strikes.read() {
         let a = &tuning.attacks[s.attack];
@@ -231,6 +233,7 @@ fn combat(
         if slam {
             let g = Vec3::new(center.x, arena.ground(center.x, center.z), center.z);
             shockwave(&mut commands, &fx, &mut materials, g, a.slam_radius);
+            events.write(GameEvent::Slam { pos: g });
             let dust = fx.color(&mut materials, [150, 118, 80]);
             for i in 0..26 {
                 let ang = i as f32 / 26.0 * std::f32::consts::TAU;
@@ -284,6 +287,7 @@ fn combat(
             stop.0 = stop.0.max(a.hitstop * if crit { 1.6 } else { 1.0 });
             trauma.0 = (trauma.0 + a.shake * if crit { 1.5 } else { 1.0 }).min(1.0);
             combo.hit();
+            events.write(GameEvent::Hit { kind: en.kind, crit, pos: hit_at });
             if en.hp <= 0.0 {
                 explode(&mut commands, &mut fx, &mut materials, &assets, &en, t, rig, &gts, &parts, tuning.death_cubes_max);
                 stop.0 = stop.0.max(0.12);
@@ -293,6 +297,7 @@ fn combat(
                 }
                 commands.entity(e).despawn();
                 respawns.0.push((tuning.respawn, en.kind));
+                events.write(GameEvent::Kill { kind: en.kind, pos: t.translation });
             }
         }
         let _ = hits;
@@ -400,6 +405,7 @@ fn respawn(
     fx: Res<FxAssets>,
     player: Query<&Transform, With<Player>>,
     mut enemies: Query<&mut Enemy>,
+    mut events: MessageWriter<GameEvent>,
 ) {
     let dt = time.delta_secs();
     for mut en in &mut enemies {
@@ -428,6 +434,7 @@ fn respawn(
         let p = p.clamp(-arena.half + Vec2::splat(6.0), arena.half - Vec2::splat(6.0));
         spawn_enemy(&mut commands, &mut materials, &assets, &arena, &tuning, k, p);
         let g = Vec3::new(p.x, arena.ground(p.x, p.y), p.y);
+        events.write(GameEvent::Spawn { kind: k, pos: g });
         let white = fx.spark.clone();
         for _ in 0..18 {
             let v = Vec3::new(fastrand::f32() - 0.5, fastrand::f32() * 1.5, fastrand::f32() - 0.5) * 5.0;
