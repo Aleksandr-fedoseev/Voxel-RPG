@@ -22,7 +22,7 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(
             PostUpdate,
-            sample_trail.after(bevy::transform::TransformSystems::Propagate),
+            (sample_trail, dodge_fx, ghosts).after(bevy::transform::TransformSystems::Propagate),
         );
 }
 
@@ -630,16 +630,26 @@ fn animate(
 
     match p.state {
         PState::Dodge => {
-            let u = smooth(p.t / tuning.dodge_time);
-            let a = u * std::f32::consts::TAU;
-            body_rot = Quat::from_rotation_x(a);
-            let c = Vec3::Y * 0.55;
-            body_off = c - body_rot * c;
-            leg_l = Quat::from_rotation_x(-1.0);
-            leg_r = Quat::from_rotation_x(-0.8);
-            hand_l_off = Vec3::new(0.0, 0.1, 0.12);
-            hand_r_off = Vec3::new(0.0, 0.1, 0.12);
-            torso_rot = Quat::from_rotation_x(0.5);
+            // кувырок: группировка → оборот вокруг центра «комка» у земли → распрямление
+            let k = (p.t / tuning.dodge_time).clamp(0.0, 1.0);
+            let tuck = if k < 0.14 {
+                smooth(k / 0.14)
+            } else if k > 0.84 {
+                1.0 - smooth((k - 0.84) / 0.16)
+            } else {
+                1.0
+            };
+            let roll = smooth(((k - 0.08) / 0.78).clamp(0.0, 1.0));
+            body_rot = Quat::from_rotation_x(roll * std::f32::consts::TAU);
+            let c = Vec3::new(0.0, 0.58, 0.06); // центр сгруппированного тела в координатах модели
+            body_off = c - body_rot * c - Vec3::Y * 0.18 * tuck;
+            torso_rot = Quat::from_rotation_x(0.95 * tuck);
+            head_rot = Quat::from_rotation_x(0.55 * tuck);
+            leg_l = Quat::from_rotation_x(-1.55 * tuck);
+            leg_r = Quat::from_rotation_x(-1.35 * tuck);
+            hand_l_off = Vec3::new(-0.1, -0.06, 0.2) * tuck;
+            hand_r_off = Vec3::new(0.1, -0.06, 0.2) * tuck;
+            hand_r_rot = Quat::from_rotation_x(-1.2 * tuck); // клинок вдоль тела, назад
         }
         PState::Attack => {
             let a = &tuning.attacks[p.combo];
@@ -748,4 +758,93 @@ fn camera_follow(
     ct.look_at(cam.focus + shake * 0.5, Vec3::Y);
     let roll = (t * 47.0).sin() * 0.03 * k;
     ct.rotate_local_z(roll);
+}
+
+
+// ---------------------------------------------------------------- кувырок: пыль и шлейф-силуэты
+
+/// Полупрозрачная копия героя, остающаяся на пути кувырка (как в Cube World).
+#[derive(Component)]
+pub struct Ghost {
+    life: f32,
+    max: f32,
+    mat: Handle<StandardMaterial>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dodge_fx(
+    mut commands: Commands,
+    tuning: Res<Tuning>,
+    mut fx: ResMut<FxAssets>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    q: Query<(&Player, &Rig, &Transform)>,
+    parts: Query<(&Mesh3d, &GlobalTransform)>,
+    mut stage: Local<usize>,
+) {
+    let Ok((p, rig, tr)) = q.single() else { return };
+    if p.state != PState::Dodge {
+        *stage = 0;
+        return;
+    }
+    let k = p.t / tuning.dodge_time;
+    // этапы: 0 — пыль на старте, 1..3 — силуэты, 4 — пыль на выходе
+    const AT: [f32; 5] = [0.0, 0.3, 0.5, 0.7, 0.84];
+    while *stage < AT.len() && k >= AT[*stage] {
+        match *stage {
+            0 | 4 => {
+                let dust = fx.color(&mut materials, [168, 140, 100]);
+                let back = -p.dodge_dir;
+                for i in 0..10 {
+                    let a = (i as f32 / 10.0 - 0.5) * 2.2;
+                    let d = Quat::from_rotation_y(a) * back;
+                    spawn_cube(&mut commands, &fx, dust.clone(), tr.translation + Vec3::Y * 0.1 + d * 0.3,
+                        d * (1.5 + fastrand::f32() * 2.0) + Vec3::Y * (1.0 + fastrand::f32() * 1.5),
+                        0.07 + fastrand::f32() * 0.06, 0.45, false);
+                }
+            }
+            _ => {
+                let mat = materials.add(StandardMaterial {
+                    base_color: Color::srgba(0.9, 0.95, 1.0, 0.45),
+                    unlit: true,
+                    alpha_mode: AlphaMode::Blend,
+                    ..default()
+                });
+                let ents = [Some(rig.torso), rig.head, rig.leg_l, rig.leg_r, rig.hand_l, rig.hand_r, rig.weapon];
+                for e in ents.into_iter().flatten() {
+                    if let Ok((mesh, gt)) = parts.get(e) {
+                        commands.spawn((
+                            Mesh3d(mesh.0.clone()),
+                            MeshMaterial3d(mat.clone()),
+                            gt.compute_transform(),
+                            Ghost { life: 0.22, max: 0.22, mat: mat.clone() },
+                        ));
+                    }
+                }
+            }
+        }
+        *stage += 1;
+    }
+}
+
+fn ghosts(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut q: Query<(Entity, &mut Ghost)>,
+) {
+    let mut faded = Vec::new();
+    for (e, mut g) in &mut q {
+        g.life -= time.delta_secs();
+        if g.life <= 0.0 {
+            commands.entity(e).despawn();
+            faded.push(g.mat.clone());
+            continue;
+        }
+        if let Some(mut m) = materials.get_mut(&g.mat) {
+            m.base_color.set_alpha(0.45 * g.life / g.max);
+        }
+    }
+    for h in faded {
+        materials.remove(&h);
+    }
 }
