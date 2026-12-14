@@ -375,6 +375,7 @@ fn attack(
                         // тролль: дубина о землю
                         let c = en.atk_center;
                         shockwave(&mut commands, &fx, &mut materials, c, cfg.radius * 1.15);
+                        events.write(GameEvent::Slam { pos: c });
                         let dust = fx.color(&mut materials, [140, 110, 78]);
                         for i in 0..34 {
                             let ang = i as f32 / 34.0 * std::f32::consts::TAU;
