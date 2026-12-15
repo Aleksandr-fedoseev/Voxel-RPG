@@ -17,7 +17,7 @@
    git merge main                                             # перед каждой задачей
    ```
 2. **Не трогай чужие файлы.** Менеджер правит: `crates/game/src/enemy.rs`, `player.rs`,
-   `hud.rs`, `fx.rs`, `events.rs`, `arena.rs`, `sky.rs`, `assets/game/tuning.json`,
+   `hud.rs`, `fx.rs`, `events.rs`, `world.rs`, `sky.rs`, `assets/game/tuning.json`,
    `tools/voxel/troll.py` (hero.py — теперь твой, см. W5), `tools/voxel/weapons.py`, `crates/voxel/*` (ядро мира), `assets/game/weapons.json` и всё в `.studioigor/` (кроме твоего файла отчётов).
    Твои файлы перечислены в каждой задаче. Если без правки чужого файла никак, опиши нужную
    правку в отчёте, менеджер внесёт её сам.
@@ -116,7 +116,7 @@ W1 (звук) и W2 (гоблин и скелет v3) приняты и влит
   - `stump`, `log` — пень и бревно.
 - Превью Blender → `.studioigor/captures/lookdev/nature_v1.png`: всё на одной поляне, рядом герой
   для масштаба (`assets/game/hero.json`). Минимум 3 итерации критики со сравнением с Cube World.
-- Не трогай `arena.json`, `export_game.py` (функцию `arena`), `arena.rs` — их делает менеджер.
+- Не трогай `crates/voxel`, `world.rs`, `assets/game/world.json`, `arena.json`, функцию `arena` в `export_game.py` — это мир менеджера (с 15.12 мир процедурный, на своём ядре; твои модели он расставит сам).
 - Твои файлы: `tools/voxel/nature.py`, `assets/game/nature.json`.
 - Готово, когда: превью выглядит как поляна Cube World, все модели в `nature.json`, в отчёте —
   список моделей с высотой в метрах и число вокселей.
