@@ -34,6 +34,17 @@ BIRCH_BARK = ["#b8b3a6", "#cac5b8", "#dcd7ca", "#eae6da"]
 BIRCH_MARK = "#45413d"
 HEARTWOOD = ["#9e7544", "#b58a54", "#c99f67", "#dab37b"]
 STONE_RAMP = ["#555b63", "#666d76", "#777f89", "#89919c", "#9ba4b0"]
+SNOW_RAMP = ["#c8dff0", "#dcebf7", "#edf6fc", "#ffffff"]
+DRY_BUSH_RAMP = ["#6b6e2c", "#838534", "#9c9b3d", "#b5b048", "#ccc358"]
+DRY_GRASS_RAMP = ["#7c7432", "#988d3c", "#b5a748", "#d2c258", "#e8da6e"]
+HAY_RAMP = ["#9c7628", "#b88f32", "#d4a93e", "#ecc24e", "#fad766"]
+FERN_RAMP = ["#1e642b", "#2d7e34", "#3f993e", "#55b449", "#6ece56"]
+CRYSTAL_RAMP = ["#2688d8", "#3ea8f2", "#68c8ff", "#9ce2ff", "#d8f5ff"]
+DRIFTWOOD_RAMP = ["#7d776d", "#938d82", "#a8a297", "#bdb7ac"]
+ALPINE_GRASS_RAMP = ["#2e6e58", "#3e876b", "#52a281", "#6bbd98"]
+REED_STEM_RAMP = ["#2c6b2d", "#3e8636", "#53a140", "#6bbb4b"]
+REED_HEAD_RAMP = ["#4a2b18", "#5f3920", "#75482a"]
+LILY_RAMP = ["#267330", "#358d3b", "#47a847", "#5cc254"]
 
 
 def ramp_color(ramp, t):
@@ -278,6 +289,8 @@ FLOWER_PALETTES = {
     "blue": ("#3a88ec", "#66b2ff", "#ffe14a"),
     "white": ("#e8eef2", "#ffffff", "#f5c52b"),
     "red": ("#df3939", "#ff5e5e", "#ffe04d"),
+    "purple": ("#8f4ce8", "#b47aff", "#ffe14a"),
+    "orange": ("#ea7828", "#ff9e4a", "#fff080"),
 }
 
 
@@ -444,6 +457,699 @@ def make_log(name="log", seed=42):
     return recenter_ground(m)
 
 
+# ---------------------------------------------------------------- W6: биомные модели
+def make_grass_tall(name, seed, max_h, n_blades, ramp=None):
+    """Высокая трава 0.7–1.0 м с мягким дугообразным изгибом и светлыми кончиками."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    if ramp is None:
+        ramp = ["#29782e", "#3b9438", "#52b243", "#70cf4e", "#94e85c"]
+    used = set()
+    for i in range(n_blades):
+        ang = (i / n_blades) * math.tau + rng.uniform(-0.22, 0.22)
+        rad = 0.0 if i == 0 else rng.uniform(1.5, 3.2)
+        bx, by = int(round(math.cos(ang) * rad)), int(round(math.sin(ang) * rad))
+        if (bx, by) in used:
+            bx += 1 if bx >= 0 else -1
+        used.add((bx, by))
+        bh = max(5, max_h - (0 if i < 2 else rng.randint(0, 2)))
+        dx = math.cos(ang)
+        dy = math.sin(ang)
+        for z in range(bh):
+            u = z / max(1.0, bh - 1)
+            bend = 0.0 if u < 0.45 else ((u - 0.45) / 0.55) * 2.1
+            px = bx + int(round(dx * bend))
+            py = by + int(round(dy * bend))
+            m.v[(px, py, z)] = ramp_color(ramp, u)
+    return recenter_ground(m)
+
+
+def make_oak_big(name="oak_big", seed=110):
+    """Одинокий огромный раскидистый луговой дуб (~8.4 м, 6 сфер кроны)."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    height_vox = 84
+    trunk_h = 30
+    r_base = 5.4
+    r_mid = 4.0
+    for z in range(0, trunk_h + 8):
+        r = r_base - (r_base - r_mid) * min(1.0, z / 8.0)
+        if z >= trunk_h - 5:
+            r += 0.65 * ((z - (trunk_h - 5)) / 7.0)
+        for x in range(math.floor(-r - 1), math.ceil(r + 1) + 1):
+            for y in range(math.floor(-r - 1), math.ceil(r + 1) + 1):
+                if x * x + y * y <= r * r:
+                    tb = 0.55 - 0.18 * (x / max(1.0, r)) - 0.18 * (y / max(1.0, r))
+                    if z >= trunk_h - 4:
+                        tb -= 0.24
+                    m.v[(x, y, z)] = ramp_color(BARK_OAK, tb)
+    for k in range(6):
+        ang = k * (math.tau / 6.0) + rng.uniform(-0.18, 0.18)
+        m.line((0, 0, 4), (math.cos(ang) * (r_base + 3.4), math.sin(ang) * (r_base + 3.4), 0),
+               hx(BARK_OAK[2]), r=1.6)
+    m.clear(-25, -25, -5, 25, 25, -1)
+
+    cz_main = trunk_h + (height_vox - trunk_h) * 0.42
+    rz_main = (height_vox - trunk_h) * 0.30
+    rx_main = rz_main * 1.48
+    spheres = [(0.0, 0.0, cz_main, rx_main, rx_main, rz_main)]
+    for i in range(5):
+        ang = rng.uniform(0.0, math.tau) + i * (math.tau / 5.0)
+        dist = rx_main * rng.uniform(0.60, 0.76)
+        bx, by = math.cos(ang) * dist, math.sin(ang) * dist
+        bz = cz_main + rng.uniform(-0.08, 0.20) * (height_vox - trunk_h)
+        brx = rx_main * rng.uniform(0.64, 0.78)
+        brz = rz_main * rng.uniform(0.68, 0.84)
+        m.line((0, 0, trunk_h - 4), (bx * 0.72, by * 0.72, bz - brz * 0.45), hx(BARK_OAK[1]), r=2.0)
+        spheres.append((bx, by, bz, brx, brx, brz))
+    top_rz = rz_main * 0.68
+    spheres.append((0.0, 0.0, height_vox - top_rz, rx_main * 0.74, rx_main * 0.74, top_rz))
+    z_lo = min(cz - rz * 0.78 for _, _, cz, _, _, rz in spheres)
+    add_foliage_spheres(m, spheres, OAK_RAMP, z_lo, height_vox)
+    return recenter_ground(m)
+
+
+def make_haystack(name="haystack", seed=610):
+    """Округлый золотистый стог сена (~1.8 м) с перевязкой и торчащими пучками соломы."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    h = 18
+    r_max = 10.5
+    for z in range(h):
+        u = z / max(1.0, h - 1)
+        # Бочкообразный силуэт с куполообразным верхом
+        if u < 0.25:
+            r = r_max * (0.88 + 0.12 * (u / 0.25))
+        else:
+            r = r_max * math.sqrt(max(0.0, 1.0 - ((u - 0.25) / 0.78) ** 1.85))
+        lim = math.ceil(r + 1)
+        for x in range(-lim, lim + 1):
+            for y in range(-lim, lim + 1):
+                d = math.hypot(x, y)
+                ang = math.atan2(y, x)
+                wobble = 0.55 * math.sin(ang * 5.0 + z * 0.35)
+                if d <= r + wobble:
+                    t = 0.18 + 0.72 * u - 0.12 * ((x + y) / max(2.0, 2.0 * r_max))
+                    m.v[(x, y, z)] = ramp_color(HAY_RAMP, t)
+    # Верёвочный пояс у основания и несколько торчащих соломинок
+    for ang_i in range(24):
+        ang = (ang_i / 24.0) * math.tau
+        px, py = int(round(math.cos(ang) * (r_max - 0.4))), int(round(math.sin(ang) * (r_max - 0.4)))
+        if (px, py, 5) in m.v:
+            m.v[(px, py, 5)] = hx("#6e4c23")
+    for _ in range(8):
+        ang = rng.uniform(0.0, math.tau)
+        z0 = rng.randint(1, 3)
+        rx, ry = int(round(math.cos(ang) * (r_max + 0.8))), int(round(math.sin(ang) * (r_max + 0.8)))
+        m.v[(rx, ry, z0)] = hx(HAY_RAMP[3])
+    return recenter_ground(m)
+
+
+def make_fern(name, seed, n_fronds, span):
+    """Лесной папоротник с дугообразными резными листьями-вайями (0.5–0.8 м)."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    base_ang = rng.uniform(0.0, math.tau)
+    for i in range(n_fronds):
+        ang = base_ang + i * (math.tau / n_fronds) + rng.uniform(-0.18, 0.18)
+        ca, sa = math.cos(ang), math.sin(ang)
+        pa, qa = -sa, ca
+        length = span + rng.uniform(-0.8, 0.8)
+        peak_z = max(3.5, length * 0.62)
+        steps = int(round(length * 2.2))
+        for s in range(steps + 1):
+            u = s / max(1, steps)
+            r = u * length
+            z = int(round(math.sin(u * math.pi * 0.85) * peak_z))
+            cx, cy = int(round(ca * r)), int(round(sa * r))
+            c = ramp_color(FERN_RAMP, 0.15 + 0.85 * u)
+            m.v[(cx, cy, max(0, z))] = c
+            # Боковые зубцы вайи в средней части листа
+            if 0.25 <= u <= 0.78 and s % 2 == 0:
+                for side in (-1, 1):
+                    lx = int(round(ca * r + pa * side * 1.1))
+                    ly = int(round(sa * r + qa * side * 1.1))
+                    m.v[(lx, ly, max(0, z))] = ramp_color(FERN_RAMP, 0.25 + 0.70 * u)
+    return recenter_ground(m)
+
+
+def make_mushroom(name, seed, red=False, count=2):
+    """Лесные грибы: боровики (коричневая шляпка) или мухоморы (красная с белыми крапинками)."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    STEM = ["#c8bca8", "#ddd2be", "#efe6d5"]
+    CAP_BROWN = ["#6e4223", "#85522c", "#9c6337", "#b37644"]
+    CAP_RED = ["#a81f24", "#c92a2e", "#e63c3e", "#ff5959"]
+    cap_ramp = CAP_RED if red else CAP_BROWN
+
+    offsets = [(0, 0, 1.0)]
+    if count >= 2:
+        offsets.append((3, -2, 0.72))
+    if count >= 3:
+        offsets.append((-3, 2, 0.62))
+
+    for ox, oy, sc in offsets:
+        sh = max(2, int(round(4 * sc)))
+        r_cap = max(1.6, 2.8 * sc)
+        # Ножка
+        for z in range(sh):
+            m.v[(ox, oy, z)] = ramp_color(STEM, z / max(1, sh - 1))
+            if sc > 0.85 and z <= 1:
+                m.v[(ox + 1, oy, z)] = hx(STEM[0])
+        # Куполообразная шляпка
+        cz = sh
+        cap_h = max(2, int(round(2.5 * sc)))
+        for dz in range(cap_h):
+            rr = r_cap * (1.0 - 0.45 * (dz / max(1, cap_h - 1)))
+            lim = math.ceil(rr)
+            for dx in range(-lim, lim + 1):
+                for dy in range(-lim, lim + 1):
+                    if dx * dx + dy * dy <= rr * rr:
+                        t = 0.25 + 0.70 * (dz / max(1, cap_h - 1))
+                        m.v[(ox + dx, oy + dy, cz + dz)] = ramp_color(cap_ramp, t)
+        # Белые крапинки на мухоморе
+        if red:
+            spots = [(1, 0, 0), (-1, 1, 0), (0, -1, 1), (0, 0, cap_h - 1)]
+            for dx, dy, dz in spots:
+                k = (ox + dx, oy + dy, cz + dz)
+                if k in m.v and (ox + dx, oy + dy, cz + dz + 1) not in m.v:
+                    m.v[k] = hx("#f7f4ec")
+    return recenter_ground(m)
+
+
+def make_log_moss(name="log_moss", seed=811):
+    """Старое мшистое лесное бревно с плотной шапкой мха и парой грибочков сбоку."""
+    m = make_log(name, seed)
+    # Густой мох по всему верху и свисающий по бокам
+    top_map = {}
+    for (x, y, z) in m.v:
+        if z > top_map.get((x, y), -1):
+            top_map[(x, y)] = z
+    for (x, y), tz in top_map.items():
+        if tz >= 3 and abs(x) <= 10:
+            m.v[(x, y, tz)] = ramp_color(MOSS_RAMP, 0.55 if tz >= 4 else 0.30)
+            if abs(x) <= 8 and (x + y) % 2 == 0:
+                m.v[(x, y, tz + 1)] = ramp_color(MOSS_RAMP, 0.80)
+    # Пара маленьких лесных грибочков у основания бревна
+    for gx, gy in ((-4, -3), (-2, -3), (5, 3)):
+        m.v[(gx, gy, 0)] = hx("#ddd2be")
+        m.v[(gx, gy, 1)] = hx("#ddd2be")
+        m.v[(gx, gy, 2)] = hx("#c92a2e")
+        m.v[(gx + 1, gy, 2)] = hx("#e63c3e")
+    return recenter_ground(m)
+
+
+def make_stump_moss(name="stump_moss", seed=812):
+    """Старый лесной пень с густым мхом и грибами."""
+    m = make_stump(name, seed)
+    top_map = {}
+    for (x, y, z) in m.v:
+        if z > top_map.get((x, y), -1):
+            top_map[(x, y)] = z
+    for (x, y), tz in top_map.items():
+        if x <= 1 or tz <= 2:
+            m.v[(x, y, tz)] = ramp_color(MOSS_RAMP, 0.65 if tz >= 4 else 0.35)
+            if tz >= 5 and x <= 0 and (x + y) % 2 == 0:
+                m.v[(x, y, tz + 1)] = ramp_color(MOSS_RAMP, 0.85)
+    # Грибок сбоку пня
+    m.v[(4, -2, 0)] = hx("#ddd2be")
+    m.v[(4, -2, 1)] = hx("#ddd2be")
+    m.v[(4, -2, 2)] = hx("#b37644")
+    m.v[(5, -2, 2)] = hx("#9c6337")
+    return recenter_ground(m)
+
+
+def make_bush_berry(name="bush_berry", seed=410):
+    """Лесной куст с яркими красными ягодами."""
+    rng = random.Random(seed)
+    m = make_bush(name, seed, 10)
+    # Находим внешние верхне-боковые воксели и ставим на них редкие яркие ягоды
+    surface = [
+        (x, y, z) for (x, y, z) in m.v
+        if z >= 3 and any((x + dx, y + dy, z + dz) not in m.v
+                          for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1)))
+    ]
+    rng.shuffle(surface)
+    placed = []
+    for p in surface:
+        if len(placed) >= 18:
+            break
+        if all(abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) >= 4 for q in placed):
+            m.v[p] = hx("#e52e3b" if len(placed) % 2 == 0 else "#ff4d5a")
+            placed.append(p)
+    return recenter_ground(m)
+
+
+def make_pine_custom(name, seed, height_vox, n_tiers=5, snow=False, r_factor=0.20):
+    """Ель с настраиваемой высотой, числом ярусов и опциональными снежными шапками."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    trunk_top = int(round(height_vox * 0.80))
+    r_tr_base = 3.2 if height_vox >= 95 else 2.6
+    for z in range(0, trunk_top):
+        r = r_tr_base if z < 4 else (r_tr_base - 0.5 if z < 18 else 1.7)
+        lim = math.ceil(r + 1)
+        for x in range(-lim, lim + 1):
+            for y in range(-lim, lim + 1):
+                if x * x + y * y <= r * r:
+                    tb = 0.5 - 0.2 * (x / max(1.0, r)) - 0.2 * (y / max(1.0, r))
+                    m.v[(x, y, z)] = ramp_color(BARK_PINE, tb)
+
+    z_start = int(round(height_vox * 0.15))
+    span = height_vox - z_start
+    phase0 = rng.uniform(0.0, math.tau)
+    foliage_cells = set()
+    for ti in range(n_tiers):
+        zb = z_start + int(round(span * (ti / n_tiers) * 0.82))
+        zt = z_start + int(round(span * ((ti + 1.45) / (n_tiers + 0.45))))
+        if ti == n_tiers - 1:
+            zt = height_vox - 1
+        h_tier = max(4, zt - zb)
+        r_max = (height_vox * r_factor) * (1.0 - 0.70 * (ti / n_tiers)) + 2.2
+        lobes = 6 if (height_vox >= 95 and ti < 4) else (5 if ti < 3 else 4)
+        ph = phase0 + ti * 0.65
+        for z in range(zb, zt + 1):
+            u = (z - zb) / max(1.0, h_tier)
+            r_ring = r_max * (1.0 - 0.86 * (u ** 0.92))
+            lim = math.ceil(r_ring + 2)
+            for x in range(-lim, lim + 1):
+                for y in range(-lim, lim + 1):
+                    d = math.hypot(x, y)
+                    ang = math.atan2(y, x)
+                    lobe = 1.0 + 0.11 * (1.0 - u) * math.cos(lobes * ang + ph)
+                    if d <= r_ring * lobe:
+                        tl = 0.18 + 0.52 * u + 0.30 * (z / height_vox) - 0.06 * ((x + y) / max(2.0, 2.0 * r_max))
+                        m.v[(x, y, z)] = ramp_color(PINE_RAMP, tl)
+                        foliage_cells.add((x, y, z))
+    m.v[(0, 0, height_vox - 1)] = hx(PINE_RAMP[-1])
+
+    if snow:
+        # Снег лежит шапками на верхних частях ярусов, оставляя тёмно-зелёную хвою снизу
+        for (x, y, z) in list(foliage_cells):
+            if (x, y, z + 1) not in m.v and (x, y, z + 2) not in m.v:
+                if z >= z_start + 5 and ((x + y) % 5 != 0 or z > height_vox * 0.72):
+                    ts = 0.40 + 0.60 * (z / max(1.0, height_vox))
+                    m.v[(x, y, z)] = ramp_color(SNOW_RAMP, ts)
+    return recenter_ground(m)
+
+
+def make_bush_dry(name, seed, height_vox):
+    """Сухой оливково-охристый куст для холмов."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    rz = height_vox * 0.52
+    rx = height_vox * 0.74
+    spheres = [(0.0, 0.0, rz * 0.88, rx * 0.90, rx * 0.90, rz * 1.0)]
+    for i in range(3):
+        ang = rng.uniform(0.0, math.tau) + i * (math.tau / 3.0)
+        d = rx * 0.58
+        spheres.append((math.cos(ang) * d, math.sin(ang) * d, rz * rng.uniform(0.50, 0.75),
+                        rx * rng.uniform(0.60, 0.74), rx * rng.uniform(0.60, 0.74), rz * rng.uniform(0.58, 0.76)))
+    add_foliage_spheres(m, spheres, DRY_BUSH_RAMP, 0.0, height_vox)
+    m.clear(-25, -25, -10, 25, 25, -1)
+    return recenter_ground(m)
+
+
+def make_rock_flat(name, seed, rx, ry, rz):
+    """Плоская каменная плита/уступ для холмов (0.4–0.7 м высотой, широкая)."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    blobs = [
+        (0.0, 0.0, rz * 0.35, rx, ry, rz * 0.65),
+        (rx * 0.45, ry * 0.20, rz * 0.25, rx * 0.68, ry * 0.72, rz * 0.50),
+        (-rx * 0.38, -ry * 0.25, rz * 0.40, rx * 0.62, ry * 0.65, rz * 0.58),
+    ]
+    x_lo = min(math.floor(cx - a) for cx, _, _, a, _, _ in blobs)
+    x_hi = max(math.ceil(cx + a) for cx, _, _, a, _, _ in blobs)
+    y_lo = min(math.floor(cy - b) for _, cy, _, _, b, _ in blobs)
+    y_hi = max(math.ceil(cy + b) for _, cy, _, _, b, _ in blobs)
+    z_hi = int(round(rz))
+    for x in range(x_lo, x_hi + 1):
+        for y in range(y_lo, y_hi + 1):
+            for z in range(0, z_hi + 1):
+                val = 0.0
+                for cx, cy, cz, a, b, c in blobs:
+                    d2 = ((x - cx) / a) ** 2 + ((y - cy) / b) ** 2 + ((z - cz) / c) ** 2
+                    if d2 < 1.25:
+                        val += max(0.0, 1.0 - d2) ** 1.2
+                if val >= 0.24:
+                    t = 0.22 + 0.65 * (z / max(1.0, z_hi)) - 0.12 * (x / max(1.0, rx))
+                    m.v[(x, y, z)] = ramp_color(STONE_RAMP, t)
+    return recenter_ground(m)
+
+
+def make_boulder_snow(name, seed, rx, ry, rz):
+    """Горный валун со снежной шапкой сверху."""
+    m = make_rock(name, seed, rx, ry, rz, moss=False)
+    top_z = max(z for (_, _, z) in m.v)
+    top_map = {}
+    for (x, y, z) in m.v:
+        if z > top_map.get((x, y), -1):
+            top_map[(x, y)] = z
+    for (x, y), tz in top_map.items():
+        wave = 0.55 * math.sin(x * 0.5 + seed) + 0.55 * math.cos(y * 0.5 - seed)
+        if tz >= top_z * 0.64 + wave - 0.3:
+            ts = 0.35 + 0.65 * ((tz - top_z * 0.55) / max(1.0, top_z * 0.45))
+            m.v[(x, y, tz)] = ramp_color(SNOW_RAMP, ts)
+            if tz >= top_z - 1:
+                m.v[(x, y, tz + 1)] = ramp_color(SNOW_RAMP, min(1.0, ts + 0.15))
+    return recenter_ground(m)
+
+
+def make_crystal(name, seed, n_spikes, max_h):
+    """Пучок ярких голубых кристаллов, растущих из серой скальной основы."""
+    rng = random.Random(seed)
+    m = make_rock(name, seed, 5.2, 4.8, 5.2, moss=False)
+    # Главный кристалл + боковые отростки под углом
+    spikes = [(0.0, 0.0, 0.12, -0.08, max_h, 2.0)]
+    for i in range(n_spikes - 1):
+        ang = (i / max(1, n_spikes - 1)) * math.tau + rng.uniform(-0.3, 0.3)
+        ox, oy = math.cos(ang) * 2.2, math.sin(ang) * 2.2
+        tx, ty = math.cos(ang) * 0.42, math.sin(ang) * 0.42
+        sh = int(round(max_h * rng.uniform(0.55, 0.80)))
+        sr = rng.uniform(1.3, 1.7)
+        spikes.append((ox, oy, tx, ty, sh, sr))
+
+    for ox, oy, tx, ty, sh, sr in spikes:
+        for z in range(2, sh + 1):
+            u = (z - 2) / max(1.0, sh - 2)
+            # Гранёная призма с острой пирамидкой на кончике
+            r = sr if u < 0.72 else sr * (1.0 - (u - 0.72) / 0.28)
+            cx = ox + tx * (z - 2)
+            cy = oy + ty * (z - 2)
+            lim = math.ceil(r + 1)
+            for dx in range(-lim, lim + 1):
+                for dy in range(-lim, lim + 1):
+                    # Ромбическое/восьмигранное сечение кристалла
+                    if abs(dx) + abs(dy) <= r * 1.35 and max(abs(dx), abs(dy)) <= r + 0.15:
+                        tc = 0.18 + 0.82 * u - 0.10 * (dx / max(1.0, sr))
+                        m.v[(int(round(cx + dx)), int(round(cy + dy)), z)] = ramp_color(CRYSTAL_RAMP, tc)
+    return recenter_ground(m)
+
+
+def make_grass_alpine(name, seed, max_h, n_blades):
+    """Низкая сизо-зелёная альпийская трава с парой мелких голубых/белых горных цветков."""
+    m = make_grass_tall(name, seed, max_h, n_blades, ramp=ALPINE_GRASS_RAMP)
+    # 2–3 ярких горных цветочка на кончиках
+    rng = random.Random(seed + 7)
+    tips = sorted(m.v.keys(), key=lambda p: -p[2])
+    used = []
+    for x, y, z in tips:
+        if len(used) >= 3:
+            break
+        if all(abs(x - ux) + abs(y - uy) >= 3 for ux, uy in used):
+            m.v[(x, y, z + 1)] = hx("#8ee0ff" if len(used) % 2 == 0 else "#f2f8ff")
+            used.append((x, y))
+    return recenter_ground(m)
+
+
+def make_reeds(name, seed, max_h, n_stems):
+    """Прибрежный камыш 1.0–1.5 м: длинные зелёные стебли с коричневыми початками."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    used = set()
+    for i in range(n_stems):
+        ang = (i / n_stems) * math.tau + rng.uniform(-0.25, 0.25)
+        rad = 0.0 if i == 0 else rng.uniform(1.4, 3.0)
+        bx, by = int(round(math.cos(ang) * rad)), int(round(math.sin(ang) * rad))
+        if (bx, by) in used:
+            bx += 1 if bx >= 0 else -1
+        used.add((bx, by))
+        sh = max(8, max_h - rng.randint(0, 3))
+        has_head = (i % 2 == 0)
+        for z in range(sh):
+            u = z / max(1.0, sh - 1)
+            if has_head and sh - 5 <= z <= sh - 2:
+                m.v[(bx, by, z)] = ramp_color(REED_HEAD_RAMP, (z - (sh - 5)) / 3.0)
+                # Чуть утолщаем початок на 1 воксель в средней части
+                if z == sh - 3:
+                    m.v[(bx + (1 if bx >= 0 else -1), by, z)] = hx(REED_HEAD_RAMP[1])
+            else:
+                m.v[(bx, by, z)] = ramp_color(REED_STEM_RAMP, u)
+        # Листик камыша, отходящий в сторону
+        lx, ly = int(round(math.cos(ang))), int(round(math.sin(ang)))
+        if lx or ly:
+            for k in range(1, 3):
+                m.v[(bx + lx * k, by + ly * k, 2 + k)] = hx(REED_STEM_RAMP[2])
+    return recenter_ground(m)
+
+
+def make_lily(name, seed, with_flower=False):
+    """Плоская кувшинка (1–2 вокселя высотой), лежит прямо на воде."""
+    rng = random.Random(seed)
+    m = Model(name, seed)
+    r = 4.2 if with_flower else 3.8
+    notch_ang = rng.uniform(0.0, math.tau)
+    for x in range(-5, 6):
+        for y in range(-5, 6):
+            d = math.hypot(x, y)
+            if d <= r:
+                ang = math.atan2(y, x)
+                da = abs((ang - notch_ang + math.pi) % math.tau - math.pi)
+                if d > 1.2 and da < 0.36:
+                    continue  # Характерный V-образный вырез листа кувшинки
+                t = 0.25 + 0.70 * (1.0 - d / r)
+                m.v[(x, y, 0)] = ramp_color(LILY_RAMP, t)
+    if with_flower:
+        # Нежный бело-розовый цветок лотоса/кувшинки в центре листа
+        m.v[(0, 0, 1)] = hx("#ffe252")
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            m.v[(dx, dy, 1)] = hx("#ffd6e6")
+        for dx, dy in ((1, 1), (-1, -1), (1, -1), (-1, 1)):
+            m.v[(dx, dy, 1)] = hx("#fff4f8")
+        m.v[(0, 0, 2)] = hx("#fff6a8")
+    return recenter_ground(m)
+
+
+def make_driftwood(name="driftwood", seed=820):
+    """Выбеленная солнцем и водой прибрежная коряга-плавник (~2.2 м)."""
+    m = Model(name, seed)
+    # Изогнутый главный ствол
+    pts = [(-10, -1, 1), (-4, 0, 2), (2, 1, 2), (9, 0, 1)]
+    for a, b in zip(pts, pts[1:]):
+        m.line(a, b, lambda x, y, z: ramp_color(DRIFTWOOD_RAMP, 0.25 + 0.55 * (z / 4.0)), r=1.45)
+    # Пара сухих обломанных корней/сучьев
+    m.line((-4, 0, 2), (-8, 3, 4), lambda x, y, z: ramp_color(DRIFTWOOD_RAMP, 0.45 + 0.40 * (z / 5.0)), r=0.9)
+    m.line((3, 1, 2), (7, -3, 3), lambda x, y, z: ramp_color(DRIFTWOOD_RAMP, 0.40 + 0.40 * (z / 5.0)), r=0.85)
+    m.clear(-15, -10, -5, 15, 10, -1)
+    return recenter_ground(m)
+
+
+def make_shell_rock(name="shell_rock", seed=821):
+    """Прибрежный камень с кремовыми и розоватыми ракушками."""
+    m = make_rock(name, seed, 6.0, 5.2, 7.5, moss=False)
+    # Затемняем основание (мокрая ватерлиния)
+    for (x, y, z) in list(m.v):
+        if z <= 1:
+            m.v[(x, y, z)] = hx("#434952")
+    # Находим боковые/верхние точки и лепим 6 заметных ракушек (2–3 вокселя каждая)
+    shells = [
+        (3, -3, 3, "#f5ecd8", "#e0c8a8"),
+        (-4, -2, 2, "#f7d4d8", "#e3a6b0"),
+        (1, 3, 4, "#f5ecd8", "#d8bfa0"),
+        (-2, -3, 5, "#fff7e8", "#e8cfa8"),
+        (4, 1, 2, "#f0d8c8", "#d4b098"),
+    ]
+    for sx, sy, sz, c1, c2 in shells:
+        # Ищем ближайший к (sx, sy, sz) свободный внешний сосед
+        if (sx, sy, sz) in m.v:
+            m.v[(sx, sy, sz)] = hx(c1)
+            for dx, dy in ((1, 0), (0, 1)):
+                if (sx + dx, sy + dy, sz) in m.v:
+                    m.v[(sx + dx, sy + dy, sz)] = hx(c2)
+        else:
+            m.v[(sx, sy, sz)] = hx(c1)
+    return recenter_ground(m)
+
+
+def build_all_models():
+    """Возвращает (models_dict, biome_map) для W4 + W6."""
+    models = {}
+    biomes = {}
+
+    def add(name, model, biome):
+        models[name] = model
+        biomes[name] = biome
+
+    # --- W4 базовые модели ---
+    add("oak_1", make_oak("oak_1", 101, 54, 4), "луг / лес")
+    add("oak_2", make_oak("oak_2", 102, 62, 5), "луг / лес")
+    add("oak_3", make_oak("oak_3", 103, 68, 5), "луг / лес")
+    add("birch_1", make_birch("birch_1", 201, 58), "холмы")
+    add("birch_2", make_birch("birch_2", 202, 65), "холмы")
+    add("pine_1", make_pine("pine_1", 301, 64), "лес")
+    add("pine_2", make_pine("pine_2", 302, 76), "лес")
+    add("bush_1", make_bush("bush_1", 401, 7), "луг / лес")
+    add("bush_2", make_bush("bush_2", 402, 9), "луг / лес")
+    add("bush_3", make_bush("bush_3", 403, 11), "луг / лес")
+    add("grass_1", make_grass("grass_1", 501, 4, 6), "луг")
+    add("grass_2", make_grass("grass_2", 502, 5, 7), "луг")
+    add("grass_3", make_grass("grass_3", 503, 6, 8), "луг")
+    add("grass_4", make_grass("grass_4", 504, 5, 9), "луг")
+    add("flowers_1", make_flowers("flowers_1", 601, "yellow", 5), "луг")
+    add("flowers_2", make_flowers("flowers_2", 602, "blue", 5), "луг")
+    add("flowers_3", make_flowers("flowers_3", 603, "white", 4), "луг")
+    add("flowers_4", make_flowers("flowers_4", 604, "red", 4), "луг")
+    add("rock_1", make_rock("rock_1", 701, 4.5, 4.0, 6.5, moss=True), "луг / лес")
+    add("rock_2", make_rock("rock_2", 702, 6.5, 5.5, 10.0, moss=True), "луг / лес")
+    add("rock_3", make_rock("rock_3", 703, 9.0, 7.5, 14.0, moss=True), "луг / лес")
+    add("stump", make_stump("stump", 801), "лес / луг")
+    add("log", make_log("log", 802), "лес / луг")
+
+    # --- W6: луг ---
+    add("flowers_5", make_flowers("flowers_5", 605, "purple", 6), "луг")
+    add("flowers_6", make_flowers("flowers_6", 606, "orange", 5), "луг")
+    add("grass_tall_1", make_grass_tall("grass_tall_1", 511, 7, 7), "луг")
+    add("grass_tall_2", make_grass_tall("grass_tall_2", 512, 9, 8), "луг")
+    add("grass_tall_3", make_grass_tall("grass_tall_3", 513, 10, 9), "луг")
+    add("oak_big", make_oak_big("oak_big", 110), "луг")
+    add("haystack", make_haystack("haystack", 610), "луг")
+
+    # --- W6: лес ---
+    add("fern_1", make_fern("fern_1", 521, 5, 4.5), "лес")
+    add("fern_2", make_fern("fern_2", 522, 6, 5.8), "лес")
+    add("fern_3", make_fern("fern_3", 523, 7, 6.6), "лес")
+    add("mushroom_1", make_mushroom("mushroom_1", 531, red=False, count=2), "лес")
+    add("mushroom_2", make_mushroom("mushroom_2", 532, red=False, count=3), "лес")
+    add("mushroom_3", make_mushroom("mushroom_3", 533, red=True, count=2), "лес")
+    add("mushroom_4", make_mushroom("mushroom_4", 534, red=True, count=3), "лес")
+    add("log_moss", make_log_moss("log_moss", 811), "лес")
+    add("stump_moss", make_stump_moss("stump_moss", 812), "лес")
+    add("bush_berry", make_bush_berry("bush_berry", 410), "лес")
+    add("pine_old", make_pine_custom("pine_old", 310, 108, n_tiers=7, snow=False, r_factor=0.16), "лес")
+
+    # --- W6: холмы ---
+    add("birch_3", make_birch("birch_3", 203, 52), "холмы")
+    add("bush_dry_1", make_bush_dry("bush_dry_1", 421, 8), "холмы")
+    add("bush_dry_2", make_bush_dry("bush_dry_2", 422, 11), "холмы")
+    add("rock_flat_1", make_rock_flat("rock_flat_1", 721, 7.5, 6.0, 4.5), "холмы")
+    add("rock_flat_2", make_rock_flat("rock_flat_2", 722, 10.5, 8.2, 6.5), "холмы")
+    add("grass_dry_1", make_grass_tall("grass_dry_1", 541, 6, 7, ramp=DRY_GRASS_RAMP), "холмы")
+    add("grass_dry_2", make_grass_tall("grass_dry_2", 542, 8, 8, ramp=DRY_GRASS_RAMP), "холмы")
+
+    # --- W6: горы ---
+    add("pine_snow_1", make_pine_custom("pine_snow_1", 321, 66, n_tiers=5, snow=True), "горы")
+    add("pine_snow_2", make_pine_custom("pine_snow_2", 322, 80, n_tiers=6, snow=True), "горы")
+    add("boulder_snow_1", make_boulder_snow("boulder_snow_1", 731, 6.5, 5.5, 9.5), "горы")
+    add("boulder_snow_2", make_boulder_snow("boulder_snow_2", 732, 9.0, 7.5, 13.5), "горы")
+    add("crystal_1", make_crystal("crystal_1", 741, 4, 12), "горы")
+    add("crystal_2", make_crystal("crystal_2", 742, 5, 16), "горы")
+    add("grass_alpine_1", make_grass_alpine("grass_alpine_1", 551, 5, 7), "горы")
+    add("grass_alpine_2", make_grass_alpine("grass_alpine_2", 552, 6, 8), "горы")
+
+    # --- W6: берег/вода ---
+    add("reeds_1", make_reeds("reeds_1", 561, 11, 6), "берег/вода")
+    add("reeds_2", make_reeds("reeds_2", 562, 13, 7), "берег/вода")
+    add("reeds_3", make_reeds("reeds_3", 563, 15, 8), "берег/вода")
+    add("lily_1", make_lily("lily_1", 571, with_flower=False), "берег/вода")
+    add("lily_2", make_lily("lily_2", 572, with_flower=True), "берег/вода")
+    add("driftwood", make_driftwood("driftwood", 820), "берег/вода")
+    add("shell_rock", make_shell_rock("shell_rock", 821), "берег/вода")
+
+    return models, biomes
+
+
+def make_biome_strips():
+    """5 полос-полянок для превью биомов: луг, лес, холмы, горы, берег/вода."""
+    m = Model("biome_strips", 2)
+    # 5 полос вдоль X: каждая шириной 8 м (x: -20..+20), глубиной 14 м (y: -6..+8)
+    strip_colors = [
+        ("#58be45", "#4fb13e"),  # луг
+        ("#357c32", "#2d6d2b"),  # лес
+        ("#8ca844", "#7e993b"),  # холмы
+        ("#9aa4ae", "#dce8f2"),  # горы (скала + снег)
+        ("#dfc488", "#3a98d4"),  # берег (песок + вода в передней части)
+    ]
+    for si, (c_main, c_alt) in enumerate(strip_colors):
+        x0 = -20 + si * 8
+        for x in range(x0, x0 + 8):
+            for y in range(-6, 9):
+                if si == 4:
+                    c = c_alt if y <= -1 else c_main
+                elif si == 3:
+                    c = c_alt if (y >= 2 or (x + y) % 3 == 0) else c_main
+                else:
+                    c = c_main if (x + y) % 2 == 0 else c_alt
+                m.v[(x, y, 0)] = hx(c)
+                m.v[(x, y, -1)] = hx("#634932")
+    return {
+        "name": "biome_strips",
+        "scale": 1.0,
+        "pos": [0.0, 0.0, -1.0],
+        "rot": 0.0,
+        "center": False,
+        "emit": 0.0,
+        "voxels": m.flat(),
+    }
+
+
+def write_preview_biomes(models, scene_path):
+    """Превью 5 полос-биомов с героем для масштаба."""
+    objs = [make_biome_strips()]
+
+    # Полоса 0: ЛУГ (x in -20..-12, центр -16)
+    objs.append(obj_from_model(models["oak_big"], (-16.0, 4.5, 0.0), 15))
+    objs.append(obj_from_model(models["haystack"], (-17.5, -0.5, 0.0), 0))
+    objs.append(obj_from_model(models["grass_tall_1"], (-14.5, -1.5, 0.0), 10))
+    objs.append(obj_from_model(models["grass_tall_2"], (-13.5, -2.5, 0.0), -20))
+    objs.append(obj_from_model(models["grass_tall_3"], (-15.5, -3.5, 0.0), 25))
+    objs.append(obj_from_model(models["flowers_1"], (-18.0, -3.6, 0.0), 0))
+    objs.append(obj_from_model(models["flowers_5"], (-16.8, -4.4, 0.0), 20))
+    objs.append(obj_from_model(models["flowers_6"], (-14.2, -4.4, 0.0), -15))
+
+    # Полоса 1: ЛЕС (x in -12..-4, центр -8)
+    objs.append(obj_from_model(models["pine_old"], (-8.2, 4.8, 0.0), 10))
+    objs.append(obj_from_model(models["bush_berry"], (-10.2, 0.2, 0.0), 20))
+    objs.append(obj_from_model(models["stump_moss"], (-6.0, 0.2, 0.0), -15))
+    objs.append(obj_from_model(models["log_moss"], (-8.0, -1.8, 0.0), 12))
+    objs.append(obj_from_model(models["fern_1"], (-10.5, -3.2, 0.0), 0))
+    objs.append(obj_from_model(models["fern_2"], (-8.5, -3.8, 0.0), 30))
+    objs.append(obj_from_model(models["fern_3"], (-6.2, -3.4, 0.0), -25))
+    objs.append(obj_from_model(models["mushroom_1"], (-10.2, -4.8, 0.0), 0))
+    objs.append(obj_from_model(models["mushroom_2"], (-8.8, -4.9, 0.0), 15))
+    objs.append(obj_from_model(models["mushroom_3"], (-7.2, -4.8, 0.0), -10))
+    objs.append(obj_from_model(models["mushroom_4"], (-5.6, -4.8, 0.0), 20))
+
+    # Полоса 2: ХОЛМЫ (x in -4..+4, центр 0) + герой в центре для масштаба
+    objs.append(obj_from_model(models["birch_1"], (-2.0, 4.8, 0.0), 15))
+    objs.append(obj_from_model(models["birch_3"], (2.0, 4.2, 0.0), -20))
+    objs.append(obj_from_model(models["rock_flat_2"], (-1.6, 0.4, 0.0), 12))
+    objs.append(obj_from_model(models["rock_flat_1"], (2.0, -0.4, 0.0), -25))
+    objs.append(obj_from_model(models["bush_dry_1"], (-2.6, -2.0, 0.0), 0))
+    objs.append(obj_from_model(models["bush_dry_2"], (2.4, -2.2, 0.0), 30))
+    objs.append(obj_from_model(models["grass_dry_1"], (-1.6, -4.0, 0.0), 10))
+    objs.append(obj_from_model(models["grass_dry_2"], (1.6, -4.0, 0.0), -15))
+    objs.append(load_hero_scene_obj(pos=(0.0, -3.2, 0.0), rot=0.0))
+
+    # Полоса 3: ГОРЫ (x in +4..+12, центр +8)
+    objs.append(obj_from_model(models["pine_snow_2"], (6.5, 4.8, 0.0), 10))
+    objs.append(obj_from_model(models["pine_snow_1"], (10.4, 3.8, 0.0), -20))
+    objs.append(obj_from_model(models["boulder_snow_2"], (6.2, 0.0, 0.0), 15))
+    objs.append(obj_from_model(models["boulder_snow_1"], (9.8, -0.6, 0.0), -10))
+    objs.append(obj_from_model(models["crystal_2"], (7.2, -2.8, 0.0), 20))
+    objs.append(obj_from_model(models["crystal_1"], (9.8, -3.0, 0.0), -15))
+    objs.append(obj_from_model(models["grass_alpine_1"], (6.2, -4.5, 0.0), 0))
+    objs.append(obj_from_model(models["grass_alpine_2"], (9.4, -4.5, 0.0), 25))
+
+    # Полоса 4: БЕРЕГ / ВОДА (x in +12..+20, центр +16)
+    objs.append(obj_from_model(models["driftwood"], (15.8, 3.2, 0.0), -15))
+    objs.append(obj_from_model(models["shell_rock"], (17.5, 0.8, 0.0), 20))
+    objs.append(obj_from_model(models["reeds_1"], (13.6, 0.6, 0.0), 0))
+    objs.append(obj_from_model(models["reeds_2"], (15.0, 0.2, 0.0), 25))
+    objs.append(obj_from_model(models["reeds_3"], (16.4, -0.2, 0.0), -20))
+    objs.append(obj_from_model(models["lily_1"], (14.2, -3.2, 0.0), 15))
+    objs.append(obj_from_model(models["lily_2"], (17.0, -3.6, 0.0), -25))
+
+    os.makedirs(os.path.dirname(scene_path), exist_ok=True)
+    write_scene(
+        scene_path,
+        objs,
+        bg="#74b6f0",
+        ground=False,
+        camera={"mode": "persp", "az": 0, "el": 24, "lens": 36, "target": [0.0, 0.2, 2.8], "dist": 41.0},
+    )
+
+
 def build_w4_models():
     models = {}
     # Дубы (5–7 м, крона 3–5 сфер)
@@ -581,22 +1287,26 @@ def export_nature(models, out_path):
         json.dump(payload, f)
 
 
-def print_summary(models):
-    print(f"{'model':<14} {'height_m':>8} {'size_vox':>14} {'voxels':>8}")
+def print_summary(models, biomes=None):
+    print(f"{'model':<16} {'biome':<12} {'height_m':>8} {'size_vox':>14} {'voxels':>8}")
     for k, m in models.items():
         (x0, y0, z0), (x1, y1, z1) = m.bounds()
         sx, sy, sz = x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1
-        print(f"{k:<14} {sz * SCALE:8.2f} {f'{sx}x{sy}x{sz}':>14} {len(m.v):8d}")
+        b = biomes.get(k, "-") if biomes else "-"
+        print(f"{k:<16} {b:<12} {sz * SCALE:8.2f} {f'{sx}x{sy}x{sz}':>14} {len(m.v):8d}")
 
 
 def main():
-    models = build_w4_models()
+    models, biomes = build_all_models()
     out_json = os.path.join(ROOT, "assets", "game", "nature.json")
     export_nature(models, out_json)
-    scene_path = os.path.join(ROOT, "build", "render", "nature_v1.json")
-    write_preview_w4(models, scene_path)
-    print_summary(models)
-    print(f"Wrote {out_json} and {scene_path}")
+    scene_v1 = os.path.join(ROOT, "build", "render", "nature_v1.json")
+    write_preview_w4(models, scene_v1)
+    scene_biomes = os.path.join(ROOT, "build", "render", "nature_biomes.json")
+    write_preview_biomes(models, scene_biomes)
+    print_summary(models, biomes)
+    print(f"Total models: {len(models)}")
+    print(f"Wrote {out_json}, {scene_v1}, {scene_biomes}")
 
 
 if __name__ == "__main__":
