@@ -99,16 +99,38 @@ def add_foliage_spheres(m, spheres, ramp, z_lo, z_hi):
                     m.v[(x, y, z)] = ramp_color(ramp, t)
 
 
+def draw_branch(m, p0, p1, pal, r=1.0, dark_fork=False):
+    """Ступенчатая диагональная ветка (1–3 вокселя) без шума, с тёмным основанием в развилке."""
+    steps = int(max(abs(p1[i] - p0[i]) for i in range(3)) * 2.2) + 1
+    for s in range(steps + 1):
+        u = s / max(1, steps)
+        px = p0[0] + (p1[0] - p0[0]) * u
+        py = p0[1] + (p1[1] - p0[1]) * u
+        pz = p0[2] + (p1[2] - p0[2]) * u
+        rad = max(0.55, r * (1.0 - 0.35 * u))
+        c = hx(pal[0] if (dark_fork and u < 0.22) else pal[min(len(pal) - 1, 1 + int(u * (len(pal) - 2)))])
+        if rad <= 0.75:
+            m.v[(int(round(px)), int(round(py)), int(round(pz)))] = c
+        else:
+            lim = math.ceil(rad)
+            ix, iy, iz = int(round(px)), int(round(py)), int(round(pz))
+            for dx in range(-lim, lim + 1):
+                for dy in range(-lim, lim + 1):
+                    for dz in range(-lim, lim + 1):
+                        if dx * dx + dy * dy + dz * dz <= rad * rad:
+                            m.v[(ix + dx, iy + dy, iz + dz)] = c
+
+
 def make_oak(name, seed, height_vox, n_blobs):
     rng = random.Random(seed)
     m = Model(name, seed)
-    trunk_h = int(round(height_vox * 0.36))
-    r_base = 4.3 if height_vox >= 60 else 3.7
-    r_mid = r_base - 1.0
+    trunk_h = int(round(height_vox * 0.40))
+    r_base = 4.4 if height_vox >= 60 else 3.8
+    r_mid = r_base - 0.9
 
-    # Коренастый ствол с корнями и тенью под кроной (силуэт Cube World)
-    for z in range(0, trunk_h + 7):
-        r = r_base - (r_base - r_mid) * min(1.0, z / 7.0)
+    # Коренастый мощный ствол с корнями и тенью под кроной
+    for z in range(0, trunk_h + 6):
+        r = r_base - (r_base - r_mid) * min(1.0, z / 8.0)
         if z >= trunk_h - 4:
             r += 0.45 * ((z - (trunk_h - 4)) / 6.0)
         for x in range(math.floor(-r - 1), math.ceil(r + 1) + 1):
@@ -116,132 +138,136 @@ def make_oak(name, seed, height_vox, n_blobs):
                 if x * x + y * y <= r * r:
                     tb = 0.55 - 0.18 * (x / max(1.0, r)) - 0.18 * (y / max(1.0, r))
                     if z >= trunk_h - 3:
-                        tb -= 0.24
+                        tb -= 0.22
                     m.v[(x, y, z)] = ramp_color(BARK_OAK, tb)
 
     # Корневые лапы на земле (z = 0..3)
     for k in range(5):
         ang = k * (math.tau / 5.0) + rng.uniform(-0.20, 0.20)
-        rx, ry = math.cos(ang) * (r_base + 2.3), math.sin(ang) * (r_base + 2.3)
-        m.line((0, 0, 3), (rx, ry, 0), hx(BARK_OAK[2]), r=1.35)
+        rx, ry = math.cos(ang) * (r_base + 2.4), math.sin(ang) * (r_base + 2.4)
+        m.line((0, 0, 3), (rx, ry, 0), hx(BARK_OAK[2]), r=1.4)
     m.clear(-20, -20, -5, 20, 20, -1)
 
-    # Крупные округлые сферы-«облака» кроны (3–5 сфер)
-    cz_main = trunk_h + (height_vox - trunk_h) * 0.42
-    rz_main = (height_vox - trunk_h) * 0.36
-    rx_main = rz_main * 1.48
-    spheres = [(0.0, 0.0, cz_main, rx_main, rx_main, rz_main)]
+    # Разводим 4–5 отдельных комков кроны с просветами, чтобы под ними и между ними читались ветки
+    cz_main = trunk_h + (height_vox - trunk_h) * 0.50
+    rz_main = (height_vox - trunk_h) * 0.30
+    rx_main = rz_main * 1.38
+    spheres = [(0.0, 0.0, cz_main + 2.0, rx_main * 0.86, rx_main * 0.86, rz_main * 0.88)]
 
     angles = [rng.uniform(0.0, math.tau) + i * (math.tau / (n_blobs - 1)) for i in range(n_blobs - 1)]
+    branches = []
     for i, ang in enumerate(angles):
-        dist = rx_main * rng.uniform(0.56, 0.72)
+        dist = rx_main * rng.uniform(0.76, 0.94)
         bx = math.cos(ang) * dist
         by = math.sin(ang) * dist
-        bz = cz_main + rng.uniform(-0.10, 0.20) * (height_vox - trunk_h)
-        brx = rx_main * rng.uniform(0.68, 0.82)
-        brz = rz_main * rng.uniform(0.72, 0.86)
-        # Видимые толстые сучья, расходящиеся под кроной
-        m.line((0, 0, trunk_h - 4), (bx * 0.72, by * 0.72, bz - brz * 0.45), hx(BARK_OAK[1]), r=1.65)
+        bz = cz_main + rng.uniform(-0.06, 0.22) * (height_vox - trunk_h)
+        brx = rx_main * rng.uniform(0.64, 0.78)
+        brz = rz_main * rng.uniform(0.68, 0.82)
+        # Мощная видимая ветка от ствола НИЖЕ кроны (trunk_h - 6) в комок кроны
+        z_fork = max(10, trunk_h - 6 + (i % 3) * 2)
+        branches.append(((0, 0, z_fork), (bx * 0.88, by * 0.88, bz - brz * 0.25), 1.65))
+        # Ответвление, слегка выступающее между пятнами листвы
+        if i % 2 == 0:
+            ang2 = ang + 0.42
+            branches.append(((bx * 0.45, by * 0.45, (z_fork + bz) * 0.48),
+                             (math.cos(ang2) * (dist + 3.5), math.sin(ang2) * (dist + 3.5), bz - brz * 0.65), 1.05))
         spheres.append((bx, by, bz, brx, brx, brz))
 
     # Верхняя макушечная сфера до нужной высоты дерева (5–7 м)
-    top_rz = rz_main * 0.68
+    top_rz = rz_main * 0.66
     top_cz = height_vox - top_rz
-    spheres.append((rng.uniform(-1.5, 1.5), rng.uniform(-1.5, 1.5), top_cz, rx_main * 0.74, rx_main * 0.74, top_rz))
+    spheres.append((rng.uniform(-1.5, 1.5), rng.uniform(-1.5, 1.5), top_cz, rx_main * 0.72, rx_main * 0.72, top_rz))
 
+    # Сначала рисуем ветки, затем крону, и поверх прорисовываем видимые нижние развилки веток
+    for p0, p1, br in branches:
+        draw_branch(m, p0, p1, BARK_OAK, r=br)
     z_lo = min(cz - rz * 0.78 for _, _, cz, _, _, rz in spheres)
     add_foliage_spheres(m, spheres, OAK_RAMP, z_lo, height_vox)
+    for p0, p1, br in branches:
+        # Нижняя половина ветки (до входа в листву) всегда чётко видна
+        pm = tuple(p0[k] + (p1[k] - p0[k]) * 0.62 for k in range(3))
+        draw_branch(m, p0, pm, BARK_OAK, r=br)
     return recenter_ground(m)
 
 
 def make_birch(name, seed, height_vox):
     rng = random.Random(seed)
     m = Model(name, seed)
-    trunk_h = int(round(height_vox * 0.54))
-    r_base = 2.4
+    trunk_h = int(round(height_vox * 0.64))
+    # Утолщённый ствол берёзы: внизу 5×5 (r=2.8), в середине 4×4 (r=2.1), к кроне 3×3 (r=1.55)
+    r_base = 2.85
 
     for z in range(0, trunk_h + 6):
-        r = r_base if z < 3 else (1.9 if z < trunk_h * 0.7 else 1.55)
+        u = z / max(1.0, trunk_h)
+        if z < 4:
+            r = r_base - 0.15 * z
+        else:
+            r = 2.25 - 0.70 * min(1.0, u)
         for x in range(math.floor(-r - 1), math.ceil(r + 1) + 1):
             for y in range(math.floor(-r - 1), math.ceil(r + 1) + 1):
                 if x * x + y * y <= r * r:
                     if z <= 2:
-                        m.v[(x, y, z)] = hx("#58534d" if z <= 1 else "#8a857c")
+                        m.v[(x, y, z)] = hx("#524d47" if z <= 1 else "#827d75")
                     else:
                         tb = 0.64 - 0.20 * (x / max(1.0, r)) - 0.20 * (y / max(1.0, r))
                         m.v[(x, y, z)] = ramp_color(BIRCH_BARK, tb)
         # Чёрные горизонтальные чечевички коры берёзы по всей окружности ствола
-        if 4 <= z <= trunk_h - 2 and (z + seed) % 4 == 0:
+        if 4 <= z <= trunk_h - 1 and (z + seed) % 4 == 0:
             ang = ((z // 4) * 1.9 + seed) % math.tau
-            for da in (-0.35, 0.0, 0.35):
+            for da in (-0.38, 0.0, 0.38):
                 px = int(round(math.cos(ang + da) * r))
                 py = int(round(math.sin(ang + da) * r))
                 if (px, py, z) in m.v:
                     m.v[(px, py, z)] = hx(BIRCH_MARK)
 
-    # Лёгкая, но цельная округлая крона из перекрывающихся облачков
+    # 4 корневые лапы у основания берёзы
+    for k in range(4):
+        ang = k * (math.pi / 2.0) + rng.uniform(-0.25, 0.25)
+        m.line((0, 0, 2), (math.cos(ang) * 4.0, math.sin(ang) * 4.0, 0), hx("#69645c"), r=1.0)
+    m.clear(-15, -15, -4, 15, 15, -1)
+
+    # 3–4 отдельных комка кроны с просветами + 4–5 видимых ступенчатых веток (часть торчит наружу!)
     crown_h = height_vox - trunk_h
-    cz_mid = trunk_h + crown_h * 0.42
-    spheres = [(0.0, 0.0, cz_mid, 10.5, 10.5, crown_h * 0.38)]
+    spheres = []
+    branches = []
+    n_puffs = 4
     base_ang = rng.uniform(0.0, math.tau)
-    for i in range(4):
-        ang = base_ang + i * (math.tau / 4.0) + rng.uniform(-0.22, 0.22)
-        cz = trunk_h + crown_h * (0.20 + 0.16 * i)
-        dist = rng.uniform(5.2, 7.0) * (1.0 - 0.10 * i)
+    for i in range(n_puffs):
+        ang = base_ang + i * (math.tau / n_puffs) + rng.uniform(-0.22, 0.22)
+        z_fork = int(round(trunk_h * (0.48 + 0.14 * i)))
+        cz = z_fork + rng.uniform(6.5, 9.5)
+        dist = rng.uniform(6.0, 8.2) * (1.0 - 0.08 * i)
         bx, by = math.cos(ang) * dist, math.sin(ang) * dist
-        rx = rng.uniform(7.5, 9.2)
+        rx = rng.uniform(6.8, 8.4)
         rz = rng.uniform(5.2, 6.4)
-        m.line((0, 0, int(cz - 4)), (bx * 0.72, by * 0.72, cz - 1), hx(BIRCH_BARK[1]), r=0.95)
+        # Видимая диагональная ветка 1–2 вокселя с тёмной развилкой, уходящая в комок кроны
+        branches.append(((0, 0, z_fork), (bx * 0.92, by * 0.92, cz - 1.5), 1.15))
+        # Короткая боковая веточка, торчащая наружу в просвете
+        if i in (0, 2):
+            ang2 = ang + 0.55
+            branches.append(((bx * 0.40, by * 0.40, z_fork + 3.0),
+                             (math.cos(ang2) * (dist * 0.95), math.sin(ang2) * (dist * 0.95), cz - 3.5), 0.72))
         spheres.append((bx, by, cz, rx, rx, rz))
 
+    # Макушечный комок и ветка к нему
     top_rz = 6.2
-    spheres.append((rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0), height_vox - top_rz, 9.2, 9.2, top_rz))
+    top_cz = height_vox - top_rz
+    branches.append(((0, 0, trunk_h - 3), (0, 0, top_cz), 1.25))
+    spheres.append((rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0), top_cz, 8.6, 8.6, top_rz))
+
+    for p0, p1, br in branches:
+        draw_branch(m, p0, p1, BIRCH_BARK, r=br, dark_fork=True)
     z_lo = min(cz - rz * 0.78 for _, _, cz, _, _, rz in spheres)
     add_foliage_spheres(m, spheres, BIRCH_RAMP, z_lo, height_vox)
+    # Прорисовываем видимые участки веток в просветах и под комками листвы
+    for p0, p1, br in branches:
+        pm = tuple(p0[k] + (p1[k] - p0[k]) * 0.72 for k in range(3))
+        draw_branch(m, p0, pm, BIRCH_BARK, r=br, dark_fork=True)
     return recenter_ground(m)
 
 
 def make_pine(name, seed, height_vox):
-    rng = random.Random(seed)
-    m = Model(name, seed)
-    trunk_top = int(round(height_vox * 0.78))
-    for z in range(0, trunk_top):
-        r = 2.6 if z < 3 else (2.1 if z < 14 else 1.5)
-        for x in range(-3, 4):
-            for y in range(-3, 4):
-                if x * x + y * y <= r * r:
-                    tb = 0.5 - 0.2 * (x / max(1.0, r)) - 0.2 * (y / max(1.0, r))
-                    m.v[(x, y, z)] = ramp_color(BARK_PINE, tb)
-
-    # 5 перекрывающихся конических ярусов с мягкими фестонами лап
-    n_tiers = 5
-    z_start = int(round(height_vox * 0.16))
-    span = height_vox - z_start
-    phase0 = rng.uniform(0.0, math.tau)
-    for ti in range(n_tiers):
-        zb = z_start + int(round(span * (ti / n_tiers) * 0.80))
-        zt = z_start + int(round(span * ((ti + 1.45) / (n_tiers + 0.45))))
-        if ti == n_tiers - 1:
-            zt = height_vox - 1
-        h_tier = max(4, zt - zb)
-        r_max = (height_vox * 0.20) * (1.0 - 0.68 * (ti / n_tiers)) + 2.2
-        lobes = 5 if ti < 3 else 4
-        ph = phase0 + ti * 0.65
-        for z in range(zb, zt + 1):
-            u = (z - zb) / max(1.0, h_tier)
-            r_ring = r_max * (1.0 - 0.86 * (u ** 0.92))
-            lim = math.ceil(r_ring + 2)
-            for x in range(-lim, lim + 1):
-                for y in range(-lim, lim + 1):
-                    d = math.hypot(x, y)
-                    ang = math.atan2(y, x)
-                    lobe = 1.0 + 0.10 * (1.0 - u) * math.cos(lobes * ang + ph)
-                    if d <= r_ring * lobe:
-                        # Низ каждого яруса в глубокой тени, верх освещён солнцем
-                        tl = 0.20 + 0.52 * u + 0.28 * (z / height_vox) - 0.08 * ((x + y) / max(2.0, 2.0 * r_max))
-                        m.v[(x, y, z)] = ramp_color(PINE_RAMP, tl)
-    m.v[(0, 0, height_vox - 1)] = hx(PINE_RAMP[-1])
-    return recenter_ground(m)
+    return make_pine_custom(name, seed, height_vox, n_tiers=5, snow=False, r_factor=0.20)
 
 
 def make_bush(name, seed, height_vox):
@@ -509,23 +535,30 @@ def make_oak_big(name="oak_big", seed=110):
                hx(BARK_OAK[2]), r=1.6)
     m.clear(-25, -25, -5, 25, 25, -1)
 
-    cz_main = trunk_h + (height_vox - trunk_h) * 0.42
-    rz_main = (height_vox - trunk_h) * 0.30
-    rx_main = rz_main * 1.48
-    spheres = [(0.0, 0.0, cz_main, rx_main, rx_main, rz_main)]
+    cz_main = trunk_h + (height_vox - trunk_h) * 0.46
+    rz_main = (height_vox - trunk_h) * 0.28
+    rx_main = rz_main * 1.45
+    spheres = [(0.0, 0.0, cz_main + 2.0, rx_main * 0.85, rx_main * 0.85, rz_main * 0.85)]
+    branches = []
     for i in range(5):
         ang = rng.uniform(0.0, math.tau) + i * (math.tau / 5.0)
-        dist = rx_main * rng.uniform(0.60, 0.76)
+        dist = rx_main * rng.uniform(0.75, 0.92)
         bx, by = math.cos(ang) * dist, math.sin(ang) * dist
-        bz = cz_main + rng.uniform(-0.08, 0.20) * (height_vox - trunk_h)
-        brx = rx_main * rng.uniform(0.64, 0.78)
-        brz = rz_main * rng.uniform(0.68, 0.84)
-        m.line((0, 0, trunk_h - 4), (bx * 0.72, by * 0.72, bz - brz * 0.45), hx(BARK_OAK[1]), r=2.0)
+        bz = cz_main + rng.uniform(-0.04, 0.20) * (height_vox - trunk_h)
+        brx = rx_main * rng.uniform(0.62, 0.76)
+        brz = rz_main * rng.uniform(0.66, 0.82)
+        z_fork = trunk_h - 6 + (i % 3) * 2
+        branches.append(((0, 0, z_fork), (bx * 0.88, by * 0.88, bz - brz * 0.25), 2.1))
         spheres.append((bx, by, bz, brx, brx, brz))
     top_rz = rz_main * 0.68
-    spheres.append((0.0, 0.0, height_vox - top_rz, rx_main * 0.74, rx_main * 0.74, top_rz))
+    spheres.append((0.0, 0.0, height_vox - top_rz, rx_main * 0.72, rx_main * 0.72, top_rz))
+    for p0, p1, br in branches:
+        draw_branch(m, p0, p1, BARK_OAK, r=br)
     z_lo = min(cz - rz * 0.78 for _, _, cz, _, _, rz in spheres)
     add_foliage_spheres(m, spheres, OAK_RAMP, z_lo, height_vox)
+    for p0, p1, br in branches:
+        pm = tuple(p0[k] + (p1[k] - p0[k]) * 0.65 for k in range(3))
+        draw_branch(m, p0, pm, BARK_OAK, r=br)
     return recenter_ground(m)
 
 
@@ -701,13 +734,13 @@ def make_bush_berry(name="bush_berry", seed=410):
 
 
 def make_pine_custom(name, seed, height_vox, n_tiers=5, snow=False, r_factor=0.20):
-    """Ель с настраиваемой высотой, числом ярусов и опциональными снежными шапками."""
+    """Ель с утолщённым стволом, видимыми нижними сучьями и опциональным снегом."""
     rng = random.Random(seed)
     m = Model(name, seed)
     trunk_top = int(round(height_vox * 0.80))
-    r_tr_base = 3.2 if height_vox >= 95 else 2.6
+    r_tr_base = 3.8 if height_vox >= 95 else 3.0
     for z in range(0, trunk_top):
-        r = r_tr_base if z < 4 else (r_tr_base - 0.5 if z < 18 else 1.7)
+        r = r_tr_base if z < 5 else (r_tr_base - 0.55 if z < 20 else 1.85)
         lim = math.ceil(r + 1)
         for x in range(-lim, lim + 1):
             for y in range(-lim, lim + 1):
@@ -715,7 +748,13 @@ def make_pine_custom(name, seed, height_vox, n_tiers=5, snow=False, r_factor=0.2
                     tb = 0.5 - 0.2 * (x / max(1.0, r)) - 0.2 * (y / max(1.0, r))
                     m.v[(x, y, z)] = ramp_color(BARK_PINE, tb)
 
-    z_start = int(round(height_vox * 0.15))
+    z_start = int(round(height_vox * 0.20))
+    # 4 видимых сухих нижних сучка под первым ярусом хвои
+    for k in range(4):
+        ang = k * (math.pi / 2.0) + rng.uniform(-0.35, 0.35)
+        zs = max(5, z_start - 5 + (k % 3) * 2)
+        blen = r_tr_base + rng.uniform(3.2, 4.8)
+        draw_branch(m, (0, 0, zs), (math.cos(ang) * blen, math.sin(ang) * blen, zs + 1.5), BARK_PINE, r=0.95)
     span = height_vox - z_start
     phase0 = rng.uniform(0.0, math.tau)
     foliage_cells = set()
@@ -1296,6 +1335,33 @@ def print_summary(models, biomes=None):
         print(f"{k:<16} {b:<12} {sz * SCALE:8.2f} {f'{sx}x{sy}x{sz}':>14} {len(m.v):8d}")
 
 
+def write_preview_trees_v2(models, scene_path):
+    """Превью до/после (W10): слева старые берёза/дуб/ель, в центре герой, справа новые с ветками."""
+    objs = [make_meadow_pad(36, 16), load_hero_scene_obj(pos=(0.0, -3.0, 0.0), rot=0.0)]
+    before_path = os.path.join(ROOT, "build", "render", "trees_before.json")
+    if os.path.exists(before_path):
+        before = json.load(open(before_path))
+        for nm, pos in (("birch_1", (-13.5, 1.5, 0.0)), ("oak_2", (-8.5, 2.2, 0.0)), ("pine_1", (-3.5, 1.5, 0.0))):
+            if nm in before:
+                objs.append({
+                    "name": f"before_{nm}", "scale": SCALE, "pos": list(pos),
+                    "rot": 0.0, "center": False, "emit": 0.0, "voxels": before[nm],
+                })
+    # Справа — обновлённые деревья с утолщёнными стволами и видимыми ветками
+    objs.append(obj_from_model(models["birch_1"], (3.5, 1.5, 0.0), 10))
+    objs.append(obj_from_model(models["birch_2"], (7.2, 0.5, 0.0), -25))
+    objs.append(obj_from_model(models["oak_2"], (11.5, 2.2, 0.0), -15))
+    objs.append(obj_from_model(models["pine_1"], (15.8, 1.0, 0.0), 15))
+    os.makedirs(os.path.dirname(scene_path), exist_ok=True)
+    write_scene(
+        scene_path,
+        objs,
+        bg="#74b6f0",
+        ground=False,
+        camera={"mode": "persp", "az": 0, "el": 16, "lens": 36, "target": [1.0, 1.0, 2.8], "dist": 35.0},
+    )
+
+
 def main():
     models, biomes = build_all_models()
     out_json = os.path.join(ROOT, "assets", "game", "nature.json")
@@ -1304,9 +1370,11 @@ def main():
     write_preview_w4(models, scene_v1)
     scene_biomes = os.path.join(ROOT, "build", "render", "nature_biomes.json")
     write_preview_biomes(models, scene_biomes)
+    scene_trees = os.path.join(ROOT, "build", "render", "trees_v2.json")
+    write_preview_trees_v2(models, scene_trees)
     print_summary(models, biomes)
     print(f"Total models: {len(models)}")
-    print(f"Wrote {out_json}, {scene_v1}, {scene_biomes}")
+    print(f"Wrote {out_json}, {scene_trees}")
 
 
 if __name__ == "__main__":
