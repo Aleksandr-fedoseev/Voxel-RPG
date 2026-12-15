@@ -15,7 +15,7 @@ use voxel::{build_chunk, build_water, column_range, ChunkPos, Generator, MeshDat
 use crate::model::{build_mesh, load_json, vox_material};
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PreStartup, setup).add_systems(Update, stream);
+    app.add_systems(PreStartup, setup).add_systems(Update, (stream, sway));
 }
 
 /// Мир для физики и спавна: высота земли и препятствия (деревья, камни, хижина).
@@ -74,11 +74,36 @@ impl Terrain {
     }
 }
 
-/// Модели природы и построек (пока из arena.json; позже — набор природы от воркера).
+/// Модели построек (arena.json: хижина, костёр, старые дерево/ель/камень).
 #[derive(Deserialize)]
 struct PropFile {
     prop_scale: f32,
     models: HashMap<String, Vec<i32>>,
+}
+
+/// Набор природы (nature.json от воркера: oak_1, grass_2, flowers_3, …).
+#[derive(Deserialize)]
+struct NatureFile {
+    scale: f32,
+    models: HashMap<String, Vec<i32>>,
+}
+
+/// Качание на ветру: наклон вокруг основания (основание модели — в начале координат).
+#[derive(Component)]
+struct Sway {
+    base: Quat,
+    amp: f32,
+    phase: f32,
+}
+
+/// Насколько гнётся вид на ветру (рад): трава и цветы сильно, кусты слабее, деревья чуть-чуть.
+fn sway_amp(kind: &str) -> f32 {
+    match kind.split('_').next().unwrap_or("") {
+        "grass" | "flowers" | "fern" | "reeds" => 0.09,
+        "bush" => 0.035,
+        "oak" | "birch" | "pine" => 0.012,
+        _ => 0.0,
+    }
 }
 
 /// Загруженный столбец чанков: меши и природа.
@@ -122,6 +147,12 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     let mut props = HashMap::new();
     for (name, v) in &pf.models {
         props.insert(name.clone(), meshes.add(prop_mesh(v, pf.prop_scale)));
+    }
+    if std::path::Path::new(&format!("{}nature.json", crate::model::ASSETS)).exists() {
+        let nf: NatureFile = load_json("nature.json");
+        for (name, v) in &nf.models {
+            props.insert(name.clone(), meshes.add(prop_mesh(v, nf.scale)));
+        }
     }
     let mut terrain = Terrain { wgen: wgen.clone(), block: wgen.cfg.block, obstacles: HashMap::new() };
     // ручное место — поляна: хижина и костёр (позже — деревни и данжи из своих файлов)
@@ -209,14 +240,19 @@ fn stream(
             }
         }
         for p in build.props {
-            let Some(mesh) = st.props.get(&p.kind) else { continue };
+            // нет модели (набор природы ещё не готов) — берём старую по началу имени: oak_2 → oak
+            let base = p.kind.split('_').next().unwrap_or("");
+            let Some(mesh) = st.props.get(&p.kind).or_else(|| st.props.get(base)) else { continue };
+            let rot = Quat::from_rotation_y(p.rot.to_radians());
+            let amp = sway_amp(&p.kind);
             let pos = Vec3::new(p.pos[0], p.pos[1] - 0.02, p.pos[2]);
             ents.push(
                 commands
                     .spawn((
                         Mesh3d(mesh.clone()),
                         MeshMaterial3d(st.mat.clone()),
-                        Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(p.rot.to_radians())),
+                        Transform::from_translation(pos).with_rotation(rot).with_scale(Vec3::splat(p.scale)),
+                        Sway { base: rot, amp, phase: p.pos[0] * 0.37 + p.pos[2] * 0.21 },
                     ))
                     .id(),
             );
@@ -274,5 +310,19 @@ fn stream(
             ColumnBuild { meshes, props }
         });
         st.tasks.push((key, task));
+    }
+}
+
+/// Ветер: порывы бегут волной по миру (фаза зависит от места), качаем только то, что рядом с камерой.
+fn sway(time: Res<Time>, cam: Query<&Transform, (With<Camera3d>, Without<Sway>)>, mut q: Query<(&Sway, &mut Transform)>) {
+    let Ok(c) = cam.single() else { return };
+    let t = time.elapsed_secs();
+    let gust = 0.7 + 0.3 * (t * 0.31).sin();
+    for (s, mut tr) in &mut q {
+        if s.amp <= 0.0 || tr.translation.distance_squared(c.translation) > 60.0 * 60.0 {
+            continue;
+        }
+        let a = s.amp * gust * ((t * 1.7 + s.phase).sin() + 0.35 * (t * 3.1 + s.phase * 1.3).sin());
+        tr.rotation = Quat::from_rotation_x(a) * Quat::from_rotation_z(a * 0.4) * s.base;
     }
 }

@@ -32,12 +32,18 @@ pub struct BiomeCfg {
     pub scale: f32,
     /// Шкала травы от тёмной к сухой (4 цвета).
     pub grass: [String; 4],
-    /// Вероятность дерева в ячейке сетки деревьев.
-    pub trees: f32,
-    pub rocks: f32,
-    pub bushes: f32,
-    /// Виды деревьев (повтор = чаще).
-    pub tree_kinds: Vec<String>,
+    /// Растения и камни биома: каждый слой — своя сетка, плотность и варианты.
+    #[serde(default)]
+    pub flora: Vec<FloraCfg>,
+    /// Уступы-плато (высота ступени, блоки; 0 — без уступов).
+    #[serde(default)]
+    pub terrace: f32,
+    /// Скальные выходы: порог шума (0 — нет), чем меньше, тем больше скал.
+    #[serde(default)]
+    pub outcrops: f32,
+    /// Тёплый песчаник на обрывах вместо серого камня.
+    #[serde(default)]
+    pub warm_stone: bool,
     /// Доля «гребней» в рельефе (0 — холмы, 1 — острые хребты гор).
     #[serde(default)]
     pub ridge: f32,
@@ -60,6 +66,39 @@ pub struct PlanCfg {
     pub height_max: f32,
     /// Ширина плавного перехода между биомами, пиксели.
     pub blend_px: i32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+/// Слой растительности: сетка с разбросом внутри ячейки, по желанию — только «пятнами».
+#[derive(Deserialize, Clone)]
+pub struct FloraCfg {
+    /// Варианты моделей (повтор = чаще).
+    pub kinds: Vec<String>,
+    /// Ячейка сетки, блоки (одна попытка на ячейку).
+    pub cell: i32,
+    pub chance: f32,
+    /// Радиус препятствия, м (0 — сквозь проходят).
+    #[serde(default)]
+    pub radius: f32,
+    /// Растёт только в пятнах: порог шума 0…1 (0 — везде).
+    #[serde(default)]
+    pub patch: f32,
+    /// Размер пятен, блоки.
+    #[serde(default = "one")]
+    pub patch_scale: f32,
+    /// Одна модель на всё пятно (поле цветов одного цвета).
+    #[serde(default)]
+    pub patch_kind: bool,
+    /// Разброс размера [мин, макс].
+    #[serde(default = "unit_scale")]
+    pub scale: [f32; 2],
+}
+
+fn unit_scale() -> [f32; 2] {
+    [1.0, 1.0]
 }
 
 /// Ручное место: ровная площадка (поляна, позже — деревня, вход в данж).
@@ -106,10 +145,8 @@ pub struct WorldCfg {
     pub lake_scale: f32,
     pub lake_threshold: f32,
     pub lake_depth: f32,
-    /// Ячейка сетки деревьев, блоки.
-    pub tree_cell: i32,
-    pub rock_cell: i32,
-    pub bush_cell: i32,
+    /// Тёплый камень (песчаник) — для биомов с warm_stone.
+    pub stone_warm: [String; 2],
 }
 
 /// Объект природы: вид, место (мировые метры, y — земля), поворот, радиус препятствия.
@@ -119,6 +156,7 @@ pub struct Prop {
     pub pos: [f32; 3],
     pub rot: f32,
     pub radius: f32,
+    pub scale: f32,
 }
 
 /// Загруженная карта-план: высота (блоки) и размытые веса биомов по пикселям.
@@ -227,6 +265,7 @@ pub struct Generator {
     grass: Vec<[[f32; 3]; 4]>,
     soil: [[f32; 3]; 2],
     stone: [[f32; 3]; 2],
+    stone_warm: [[f32; 3]; 2],
     path: [f32; 3],
     sand: [f32; 3],
     snow: [f32; 3],
@@ -256,9 +295,10 @@ impl Generator {
         let grass = cfg.biomes.iter().map(|b| b.grass.each_ref().map(|c| hex(c))).collect();
         let soil = cfg.soil.each_ref().map(|c| hex(c));
         let stone = cfg.stone.each_ref().map(|c| hex(c));
+        let stone_warm = cfg.stone_warm.each_ref().map(|c| hex(c));
         let path = hex(&cfg.path);
         let (sand, snow, water) = (hex(&cfg.sand), hex(&cfg.snow), hex(&cfg.water));
-        let mut g = Self { cfg, plan, place_h: Vec::new(), grass, soil, stone, path, sand, snow, water };
+        let mut g = Self { cfg, plan, place_h: Vec::new(), grass, soil, stone, stone_warm, path, sand, snow, water };
         let bs = g.cfg.block;
         g.place_h = g.cfg.places.iter().map(|p| g.raw_height((p.x / bs) as i32, (p.z / bs) as i32)).collect();
         g
@@ -352,6 +392,15 @@ impl Generator {
             let n = n + (r * r - n) * b.ridge;
             h += (n - 0.35) * b.amp * wi * detail;
         }
+        // уступы-плато: ровные площадки и крутые ступени между ними (холмы как в Cube World)
+        for (b, wi) in self.cfg.biomes.iter().zip(&w) {
+            if b.terrace > 0.0 && *wi > 0.01 {
+                let t = h / b.terrace;
+                let f = t - t.floor();
+                let stepped = (t.floor() + smooth((f - 0.65) / 0.35)) * b.terrace;
+                h += (stepped - h) * wi * detail;
+            }
+        }
         if planned.is_some() {
             return h; // озёра и реки нарисованы на карте-плане
         }
@@ -392,7 +441,7 @@ impl Generator {
                 SAND
             } else if h >= self.cfg.snow_line + (value2(bx as f32 / 6.0, bz as f32 / 6.0, self.cfg.seed ^ 77) * 6.0) as i32 {
                 SNOW
-            } else if slope >= self.cfg.cliff {
+            } else if slope >= self.cfg.cliff || self.outcrop(bx, bz) {
                 STONE
             } else {
                 GRASS
@@ -402,6 +451,12 @@ impl Generator {
         } else {
             STONE
         }
+    }
+
+    /// Скальный выход на поверхности (порог шума задаёт биом).
+    fn outcrop(&self, bx: i32, bz: i32) -> bool {
+        let b = &self.cfg.biomes[self.biome(bx, bz)];
+        b.outcrops > 0.0 && fbm2(bx as f32 / 9.0, bz as f32 / 9.0, self.cfg.seed ^ 0x0c4, 3) > b.outcrops
     }
 
     /// Цвет блока (sRGB 0…255): плавные зоны, без шума между соседями.
@@ -428,61 +483,79 @@ impl Generator {
             SAND => mix(self.sand, mix(self.sand, self.soil[0], 0.25), value2(fx / 4.0, fz / 4.0, s ^ 6)),
             SNOW => mix(self.snow, [205.0, 220.0, 240.0], value2(fx / 3.0, fz / 3.0, s ^ 8) * 0.6),
             SOIL => mix(self.soil[0], self.soil[1], (h - by) as f32 / 2.0),
-            _ => mix(self.stone[0], self.stone[1], value2(fx / 4.0 + by as f32 * 0.3, fz / 4.0, s ^ 17)),
+            _ => {
+                // слои породы: полосы по высоте со сдвигом шумом — обрывы «полосатые», как срез
+                let band = ((by as f32 + value2(fx / 7.0, fz / 7.0, s ^ 18) * 3.0) / 2.0).floor() as i32;
+                // песчаник — только в стенах обрывов; скальные выходы сверху серые, иначе выглядят заплатками
+                let st = if by < h && self.cfg.biomes[self.biome(bx, bz)].warm_stone { &self.stone_warm } else { &self.stone };
+                let k = if band.rem_euclid(3) == 0 { 0.85 } else { 0.25 * value2(fx / 4.0, fz / 4.0, s ^ 17) };
+                mix(st[0], st[1], k)
+            }
         };
         // едва заметная плавная рябь
         let k = 1.0 + (value2(fx / 1.7, fz / 1.7, s ^ 31) - 0.5) * 0.06;
         c.map(|v| (v * k).clamp(0.0, 255.0) as u8)
     }
 
-    /// Природа в прямоугольнике блоков [x0, x1) × [z0, z1): деревья, камни, кусты на сетках
-    /// со случайным сдвигом внутри ячейки — так они не слипаются и не стоят рядами.
+    /// Природа в прямоугольнике блоков [x0, x1) × [z0, z1): у каждого биома свои слои (деревья,
+    /// кусты, трава, цветы, камни) на сетках со случайным сдвигом внутри ячейки — не слипаются и
+    /// не стоят рядами; часть слоёв растёт только пятнами (полянки цветов одного цвета).
     pub fn props(&self, x0: i32, z0: i32, x1: i32, z1: i32) -> Vec<Prop> {
         let mut out = Vec::new();
         let bs = self.cfg.block;
-        let grid = |cell: i32, salt: u32, out: &mut Vec<Prop>| {
-            let (cx0, cz0) = (x0.div_euclid(cell), z0.div_euclid(cell));
-            let (cx1, cz1) = ((x1 - 1).div_euclid(cell), (z1 - 1).div_euclid(cell));
-            for cz in cz0..=cz1 {
-                for cx in cx0..=cx1 {
-                    let seed = self.cfg.seed ^ salt;
-                    let bx = cx * cell + (hash2(cx, cz, seed ^ 1) * cell as f32) as i32;
-                    let bz = cz * cell + (hash2(cx, cz, seed ^ 2) * cell as f32) as i32;
-                    if bx < x0 || bx >= x1 || bz < z0 || bz >= z1 {
-                        continue;
-                    }
-                    if self.place_mask(bx, bz).0 > 0.05 {
-                        continue; // ручные места расставляются вручную
-                    }
-                    let h = self.height(bx, bz);
-                    if h <= self.cfg.sea_level + 1 || h >= self.cfg.snow_line || (salt != 0x52 && self.slope(bx, bz, h) >= self.cfg.cliff) {
-                        continue;
-                    }
-                    let b = &self.cfg.biomes[self.biome(bx, bz)];
-                    let (chance, kind, radius) = match salt {
-                        0x51 => {
-                            let k = &b.tree_kinds[(hash2(cx, cz, seed ^ 4) * b.tree_kinds.len() as f32) as usize % b.tree_kinds.len().max(1)];
-                            (b.trees, k.clone(), 0.45)
+        for (bi, biome) in self.cfg.biomes.iter().enumerate() {
+            for (li, f) in biome.flora.iter().enumerate() {
+                if f.kinds.is_empty() || f.cell <= 0 {
+                    continue;
+                }
+                let salt = self.cfg.seed ^ ((bi as u32 + 1) * 0x9e37) ^ ((li as u32 + 1) * 0x85eb);
+                let cell = f.cell;
+                for cz in z0.div_euclid(cell)..=(z1 - 1).div_euclid(cell) {
+                    for cx in x0.div_euclid(cell)..=(x1 - 1).div_euclid(cell) {
+                        if hash2(cx, cz, salt ^ 3) >= f.chance {
+                            continue;
                         }
-                        0x52 => (b.rocks, "rock".to_string(), 0.7),
-                        _ => (b.bushes, "bush".to_string(), 0.0),
-                    };
-                    if hash2(cx, cz, seed ^ 3) >= chance {
-                        continue;
+                        let bx = cx * cell + (hash2(cx, cz, salt ^ 1) * cell as f32) as i32;
+                        let bz = cz * cell + (hash2(cx, cz, salt ^ 2) * cell as f32) as i32;
+                        if bx < x0 || bx >= x1 || bz < z0 || bz >= z1 || self.biome(bx, bz) != bi {
+                            continue;
+                        }
+                        let pn = value2(bx as f32 / f.patch_scale, bz as f32 / f.patch_scale, salt ^ 9);
+                        if f.patch > 0.0 && pn < f.patch {
+                            continue;
+                        }
+                        if self.place_mask(bx, bz).0 > 0.05 {
+                            continue; // ручные места расставляются вручную
+                        }
+                        let h = self.height(bx, bz);
+                        let rocky = f.radius > 0.0 && f.kinds.iter().all(|k| k.starts_with("rock") || k.starts_with("boulder"));
+                        if h <= self.cfg.sea_level + 1
+                            || h >= self.cfg.snow_line
+                            || (!rocky && (self.slope(bx, bz, h) >= self.cfg.cliff || self.outcrop(bx, bz)))
+                        {
+                            continue;
+                        }
+                        // поле одного цвета: модель выбирает пятно, а не ячейка
+                        let pick = if f.patch_kind {
+                            let px = (bx as f32 / f.patch_scale).floor() as i32;
+                            let pz = (bz as f32 / f.patch_scale).floor() as i32;
+                            hash2(px, pz, salt ^ 4)
+                        } else {
+                            hash2(cx, cz, salt ^ 4)
+                        };
+                        let kind = &f.kinds[(pick * f.kinds.len() as f32) as usize % f.kinds.len()];
+                        let sc = f.scale[0] + (f.scale[1] - f.scale[0]) * hash2(cx, cz, salt ^ 6);
+                        out.push(Prop {
+                            kind: kind.clone(),
+                            pos: [(bx as f32 + 0.5) * bs, (h + 1) as f32 * bs, (bz as f32 + 0.5) * bs],
+                            rot: hash2(cx, cz, salt ^ 5) * 360.0,
+                            radius: f.radius * sc,
+                            scale: sc,
+                        });
                     }
-                    let y = (h + 1) as f32 * bs;
-                    out.push(Prop {
-                        kind,
-                        pos: [(bx as f32 + 0.5) * bs, y, (bz as f32 + 0.5) * bs],
-                        rot: hash2(cx, cz, seed ^ 5) * 360.0,
-                        radius,
-                    });
                 }
             }
-        };
-        grid(self.cfg.tree_cell, 0x51, &mut out);
-        grid(self.cfg.rock_cell, 0x52, &mut out);
-        grid(self.cfg.bush_cell, 0x53, &mut out);
+        }
         out
     }
 }
