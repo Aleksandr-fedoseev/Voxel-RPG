@@ -13,19 +13,27 @@ from voxlib import Model, hx, scene_object, write_scene  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 GOBLIN_PAL = {
-    "skin": "#738c46",
-    "ear_in": "#806d4e",
-    "hair": "#28221c",
-    "eye": "#f7b728",
-    "eye_dk": "#9e5c14",
-    "eye_rim": "#261e18",
-    "cloth1": "#5c4230",
-    "cloth2": "#7c6c52",
-    "leather": "#473122",
-    "metal": "#7a8188",
-    "white": "#ece5d2",
-    "dark": "#241d1b",
-    "wood": "#6b482c",
+    "skin": "#4d5e32",
+    "skin_lt": "#627342",
+    "jaw": "#829162",
+    "ear_in": "#5d5239",
+    "mouth": "#781b1b",
+    "tooth": "#ece4cc",
+    "socket": "#181d14",
+    "eye_y": "#f5e238",
+    "eye_y2": "#c4ae18",
+    "eye_g": "#a6e635",
+    "eye_g2": "#6ca820",
+    "ginger": "#9e4418",
+    "crest": "#941e1e",
+    "bone": "#e0d4b6",
+    "fur": "#664c35",
+    "cloth1": "#4e3828",
+    "cloth2": "#6e5c45",
+    "leather": "#3f2c1e",
+    "metal": "#6e757d",
+    "dark": "#1d1a18",
+    "wood": "#593b22",
 }
 
 SKELETON_PAL = {
@@ -64,98 +72,263 @@ def mx(x):
     return -1 - x
 
 
-# ---------------------------------------------------------------- гоблин v4 (~0.8 героя, чётная сетка под нос 2 вокс)
+# ---------------------------------------------------------------- гоблин-разбойник v5 (Veloren Ruffian, ~0.75 героя)
 def goblin_spec():
-    hip, top, z0 = 5, 10, 11
-    zt = z0 + 8  # 11..19 (9 вокс голова — ~38% роста, просторное чистое лицо как в CW)
-    ez = z0 + 4  # глаза 2×2 на z = 15..16
+    hip, top, z0 = 4, 9, 9
+    zt = z0 + 9  # голова 9..18 (10 вокс — ~50% роста, огромная как в Veloren!)
+    ez = z0 + 4  # глаза 2×2 на z = 13..14
     hz = top - 5
 
+    # Короткие приземистые ноги с когтистыми стопами (как в Veloren)
     leg_l, leg_r = SM(101), SM(102)
     for m, xs in ((leg_l, (-4, -2)), (leg_r, (mx(-2), mx(-4)))):
         xa, xb = sorted(xs)
-        m.box(xa, -3, 0, xb, 1, 1, "leather", 0, 0.08, bevel=3,
-              shf=lambda x, y, z: -1 if z == 0 else 1)
-        m.box(xa, -2, 2, xb, 1, hip - 1, "cloth2", -1, 0.08, bevel=1)
-        m.box(xa, -2, hip - 1, xb, 1, hip - 1, "skin", -1, 0.0, bevel=1)
+        m.box(xa, -2, 0, xb, 1, 1, "skin", -1, 0.0, bevel=1)
+        m.set(xa, -3, 0, "jaw", 0)
+        m.set(xb, -3, 0, "jaw", 0)
+        m.box(xa, -2, 2, xb, 1, hip - 1, "skin", 0, 0.0, bevel=1)
+        m.box(xa, -2, 2, xb, 1, 2, "leather", 0, 0.0)  # обмотки на голенях
 
+    # Приземистое сгорбленное тело, меховая накидка, поясок с мешочком
     torso = SM(103)
-    torso.box(-4, -3, hip, 3, 2, hip + 1, "cloth2", -1, 0.1, bevel=1)
-    torso.box(-5, -3, hip + 2, 4, 2, top, "cloth1", 0, 0.1, bevel=2)
-    torso.box(-6, -3, top - 2, 5, 2, top, "cloth1", 0, 0.1, bevel=2)
-    torso.box(-4, -3, top, 3, 2, top, "cloth1", 1, 0.08, bevel=1)
-    torso.box(-2, -3, top - 1, 1, -3, top, "skin", 0)
-    torso.box(-1, -3, top - 2, 0, -3, top - 2, "skin", -1)
+    torso.box(-4, -3, hip, 3, 2, hip + 1, "cloth1", -1, 0.0, bevel=1)
+    torso.box(-5, -3, hip + 2, 4, 2, top, "cloth1", 0, 0.0, bevel=2)
+    # Меховая накидка из шкуры на плечах и спине с выразительной светлой меховой кромкой
+    torso.box(-6, -3, top - 2, 5, 3, top, "fur", 0, 0.0, bevel=2,
+              shf=lambda x, y, z: 2 if (z == top and y <= -2) else (1 if z == top else (-1 if y == 3 else 0)))
+    torso.box(-5, 3, hip + 1, 4, 3, top - 1, "fur", -1, 0.0, bevel=1)
+    torso.box(-2, -3, top - 1, 1, -3, top, "skin", 0)  # вырез у горла
+    # Пояс, пряжка и мешочек
     torso.paint(lambda x, y, z: -5 <= x <= 4 and z == hip + 1, "leather", -1)
     torso.box(-1, -4, hip + 1, 0, -4, hip + 1, "metal", 1)
-    torso.box(2, -4, hip, 3, -4, hip + 1, "leather", 0)
+    torso.box(2, -4, hip, 3, -4, hip + 1, "cloth2", 0)
+    torso.set(2, -4, hip + 1, "cloth2", 1)
+    # Перевязь через грудь
     for i in range(4):
         z = hip + 2 + i
         x = -3 + i
-        for y in (-3, 2):
-            if (x, y, z) in torso.v:
-                torso.set(x, y, z, "leather", 1)
+        torso.set(x, -3, z, "leather", 1)
 
+    # Крупные парящие кисти 4×4×4 с бинтами
     hand_l, hand_r = SM(104), SM(105)
     for m, xs in ((hand_l, (-10, -7)), (hand_r, (6, 9))):
         ha, hb = sorted(xs)
-        m.box(ha, -2, hz, hb, 1, hz + 3, "skin", 0, 0.0, bevel=3)
-        m.box(ha, -2, hz + 3, hb, 1, hz + 3, "leather", 0, 0.0, bevel=3)
+        m.box(ha, -2, hz, hb, 1, hz + 3, "skin_lt", 0, 0.0, bevel=3)
+        m.box(ha, -2, hz + 2, hb, 1, hz + 3, "leather", 0, 0.0, bevel=3)
+        m.box(ha, -2, hz + 3, hb, 1, hz + 3, "bone", -1, 0.0, bevel=3)
 
+    # Огромная голова Veloren: выдвинута вперёд на 1 воксель (f = -5)
     head = SM(106)
-    # Чистая гладкая кожа без пятен (j=0.0, градация строго в пределах ±1 ступени)
-    head.box(-5, -4, z0, 4, 3, zt, "skin", 0, 0.0, bevel=2,
-             shf=lambda x, y, z: -1 if (z == z0 and y > -4) else 0)
-    f = -4
-    # Крупные глаза 2×2: цельный горящий янтарный глаз с тёмным внешним краем + брови на 1 ступень темнее кожи
+    f = -5
+    # Основной череп тёмно-оливковый (плавно без шума)
+    head.box(-5, f, z0 + 2, 4, 3, zt, "skin", 0, 0.0, bevel=2,
+             shf=lambda x, y, z: -1 if z >= zt - 1 else 0)
+    # Светло-оливковый выступающий подбородок и нижняя челюсть (как в Veloren!)
+    head.box(-5, f, z0, 4, 2, z0 + 1, "jaw", 0, 0.0, bevel=1,
+             shf=lambda x, y, z: -1 if z == z0 else 0)
+    head.box(-4, f - 1, z0, 3, f - 1, z0 + 1, "jaw", 1, 0.0, bevel=1)
+    head.box(-3, f - 1, z0 - 1, 2, f, z0 - 1, "jaw", -1, 0.0)
+
+    # Широкий красный оскал + раздельные зубы и 2 крупных боковых клыка (красная пасть хорошо видна!)
+    head.box(-4, f, z0 + 2, 3, f, z0 + 2, "mouth", 0)
+    head.box(-3, f, z0 + 3, 2, f, z0 + 3, "mouth", -1)
+    for tx in (-2, 1):
+        head.set(tx, f - 1, z0 + 3, "tooth", 0)            # верхние зубы
+    for kx in (-4, 3):
+        head.box(kx, f - 1, z0 + 1, kx, f - 1, z0 + 3, "tooth", 1)  # боковые клыки снизу
+    for kx in (-2, 1):
+        head.set(kx, f - 1, z0 + 1, "tooth", 0)            # нижние резцы
+
+    # Курносый нос с двумя тёмными ноздрями между глазами
+    head.box(-1, f - 1, ez, 0, f - 1, ez + 1, "skin_lt", 0)
+    head.set(-1, f - 1, ez, "socket", 0)
+    head.set(0, f - 1, ez, "socket", 0)
+
+    # Крупные горящие жёлтые глаза 2×2 с тёмно-оливковой нависшей бровью (как в Veloren)
     for x_in, x_out in ((-2, -3), (1, 2)):
-        head.set(x_in, f, ez, "eye", 0)
-        head.set(x_in, f, ez + 1, "eye", 1)
-        head.set(x_out, f, ez, "eye_dk", 0)
-        head.set(x_out, f, ez + 1, "eye_rim", 0)
-        # Брови — ровно на 1 ступень темнее кожи (3 вокселя с лёгким наклоном к переносице)
-        head.set(x_in, f, ez + 2, "skin", -1)
-        head.set(x_out, f, ez + 2, "skin", -1)
-    head.box(-1, f, ez + 1, 0, f, ez + 1, "skin", -1)
+        head.set(x_in, f, ez, "eye_y2", 0)
+        head.set(x_in, f, ez + 1, "eye_y", 0)
+        head.set(x_out, f, ez, "eye_y2", 1)
+        head.set(x_out, f, ez + 1, "eye_y", 1)
+        head.set(x_in, f, ez + 2, "skin", -2)
+        head.set(x_out, f, ez + 2, "skin", -2)
+    head.set(-4, f, ez + 1, "socket", 0)
+    head.set(3, f, ez + 1, "socket", 0)
 
-    # Цельный длинный нос шириной 2 вокселя (x = -1..0), весь на +1 ступень светлее щёк
-    head.box(-1, f - 1, ez - 1, 0, f - 1, ez, "skin", 1)
-    head.box(-1, f - 2, ez - 2, 0, f - 2, ez, "skin", 1)
-
-    # Чистый рот одной линией под носом (без отдельных чёрных точек на щеках)
-    head.box(-2, f, z0 + 1, 1, f, z0 + 1, "dark", 0)
-
-    # Крупные острые уши и чуб
+    # Длинные острые уши далеко в стороны (5 вокселей в каждую сторону!)
     for x_base, step in ((-6, -1), (5, 1)):
         head.box(x_base, -2, ez - 1, x_base, 0, ez + 1, "skin", 0)
         head.set(x_base, -2, ez, "ear_in", 0)
-        head.box(x_base + step, -2, ez, x_base + step, 0, ez + 1, "skin", 0)
+        head.box(x_base + step, -2, ez - 1, x_base + step, 0, ez + 1, "skin", 0)
         head.set(x_base + step, -2, ez, "ear_in", -1)
-        head.box(x_base + 2 * step, -1, ez + 1, x_base + 2 * step, 0, ez + 2, "skin", 0)
-        head.set(x_base + 3 * step, 0, ez + 2, "skin", 1)
+        head.box(x_base + 2 * step, -1, ez, x_base + 2 * step, 0, ez + 1, "skin_lt", 0)
+        head.box(x_base + 3 * step, -1, ez, x_base + 3 * step, 0, ez + 1, "skin_lt", 0)
+        head.set(x_base + 4 * step, 0, ez + 1, "skin_lt", 1)
 
-    head.box(-2, -1, zt, 1, 3, zt, "hair", -1, 0.1, bevel=1)
-    head.box(-2, -1, zt + 1, 1, 2, zt + 1, "hair", 0, 0.1, bevel=1)
-    head.box(-1, 1, zt + 2, 0, 1, zt + 2, "hair", 1)
+    # Живые растрёпанные рыжие лохмы (не «кирпич», с чёлкой-зубцами и вихрами как в Veloren Ruffian!)
+    head.box(-5, f, zt - 1, 4, 3, zt, "ginger", 0, 0.0, bevel=1,
+             shf=lambda x, y, z: -1 if (x + y) % 2 == 0 else 0)
+    head.box(-4, f + 1, zt + 1, 3, 2, zt + 1, "ginger", 1, 0.0, bevel=1)
+    # Торчащие рыжие вихры на макушке
+    head.box(-2, -1, zt + 2, -1, 1, zt + 2, "ginger", 1)
+    head.set(1, 0, zt + 2, "ginger", 1)
+    # Рваная лохматая чёлка на лбу
+    for cx, cz in ((-4, zt - 2), (-3, zt - 1), (-2, zt - 1), (0, zt - 2), (1, zt - 1), (3, zt - 2)):
+        head.box(cx, f - 1, cz, cx, f - 1, zt, "ginger", 1 if cz == zt - 1 else 0)
+    # Боковые лохматые пряди и затылок
+    for sx in (-5, 4):
+        head.box(sx, f + 1, z0 + 2, sx, 3, zt - 1, "ginger", -1, 0.0)
+        head.set(sx, f, z0 + 3, "ginger", 0)
+    head.box(-5, 4, z0 + 2, 4, 4, zt - 1, "ginger", -1, 0.0, bevel=1)
 
+    # Грубый широкий зазубренный нож с костяной рукояткой
     weapon = SM(107)
     wx = 7
-    weapon.set(wx, -1, hz - 2, "metal", -1)
-    weapon.box(wx, -1, hz - 1, wx, 0, hz + 3, "wood", 0, 0.1)
-    weapon.box(wx, -2, hz + 4, wx, 1, hz + 4, "metal", -1)
-    weapon.box(wx, -2, hz + 5, wx, 0, hz + 8, "metal", 0,
-               shf=lambda a, y, z: 2 if y == -2 else (-1 if y == 0 else 0))
-    weapon.v.pop((wx, -2, hz + 7), None)
-    weapon.box(wx, -2, hz + 9, wx, -1, hz + 10, "metal", 1,
-               shf=lambda a, y, z: 1 if y == -2 else 0)
-    weapon.set(wx, -2, hz + 11, "metal", 2)
+    weapon.box(wx, -1, hz - 2, wx, 0, hz - 2, "bone", 0)
+    weapon.box(wx, -1, hz - 1, wx, 0, hz + 3, "leather", 0)
+    weapon.box(wx, -2, hz + 4, wx, 1, hz + 4, "bone", -1)
+    weapon.box(wx, -3, hz + 5, wx, 0, hz + 9, "metal", 0,
+               shf=lambda a, y, z: 2 if y == -3 else (-1 if y == 0 else 0))
+    weapon.v.pop((wx, -3, hz + 7), None)
+    weapon.box(wx, -2, hz + 10, wx, -1, hz + 11, "metal", 1)
+    weapon.set(wx, -2, hz + 12, "metal", 2)
 
     parts = resolve_parts(
         {"leg_l": leg_l, "leg_r": leg_r, "torso": torso, "head": head,
          "hand_l": hand_l, "hand_r": hand_r, "weapon": weapon},
         GOBLIN_PAL,
     )
-    return dict(parts=parts, hip=hip, top=top, z0=z0, hz=hz, c=4)
+    return dict(parts=parts, hip=hip, top=top, z0=z0, hz=hz, c=5)
+
+
+# ---------------------------------------------------------------- гоблин-громила v5 (Veloren Thug, ~0.95 героя)
+def goblin_brute_spec():
+    hip, top, z0 = 5, 12, 11
+    zt = z0 + 10  # голова 11..21 (11 вокс + гребень до 24 — ~0.95 роста героя!)
+    ez = z0 + 5   # глаза 2×2 на z = 16..17
+    hz = top - 6
+
+    # Широкие массивные ноги с когтями
+    leg_l, leg_r = SM(111), SM(112)
+    for m, xs in ((leg_l, (-5, -2)), (leg_r, (mx(-2), mx(-5)))):
+        xa, xb = sorted(xs)
+        m.box(xa, -3, 0, xb, 1, 1, "skin", -1, 0.0, bevel=1)
+        m.set(xa, -4, 0, "jaw", 0)
+        m.set(xb, -4, 0, "jaw", 0)
+        m.box(xa, -2, 2, xb, 1, hip - 1, "skin", 0, 0.0, bevel=1)
+        m.box(xa, -2, 2, xb, 1, 3, "leather", -1, 0.0)
+
+    # Широкое сутулое туловище, кожаный наплечник с шипом на левом плече, ремни
+    torso = SM(113)
+    torso.box(-5, -3, hip, 4, 2, hip + 2, "cloth1", -1, 0.0, bevel=1)
+    torso.box(-6, -3, hip + 3, 5, 3, top, "skin", -1, 0.0, bevel=2)
+    torso.box(-5, -3, hip + 3, 4, -3, top - 1, "skin_lt", 0, 0.0)  # голая мускулистая грудь
+    # Кожаные ремни крест-накрест
+    for i in range(6):
+        z = hip + 2 + i
+        x1 = -4 + int(round(i * 1.4))
+        x2 = 3 - int(round(i * 1.4))
+        for y in (-4, 3):
+            torso.set(x1, y, z, "leather", 0)
+            torso.set(x2, y, z, "leather", -1)
+    # Массивный пояс с костяной пряжкой
+    torso.box(-6, -4, hip + 1, 5, 3, hip + 1, "leather", -1, 0.0, bevel=1)
+    torso.box(-1, -4, hip + 1, 0, -4, hip + 2, "bone", 1)
+    # Кожаный наплечник с костяным шипом на одном плече (x = -7..-3)
+    torso.box(-7, -4, top - 3, -3, 3, top, "leather", 0, 0.0, bevel=2)
+    torso.box(-7, -4, top - 3, -3, 3, top - 3, "leather", -2, 0.0, bevel=1)
+    torso.box(-6, -1, top + 1, -5, 0, top + 2, "bone", 1)  # шип на наплечнике
+
+    # Крупные парящие кулаки 5×4×4 с кожаными наручами
+    hand_l, hand_r = SM(114), SM(115)
+    for m, xs in ((hand_l, (-12, -8)), (hand_r, (7, 11))):
+        ha, hb = sorted(xs)
+        m.box(ha, -2, hz, hb, 1, hz + 3, "skin_lt", 0, 0.0, bevel=3)
+        m.box(ha, -2, hz + 2, hb, 1, hz + 3, "leather", -1, 0.0, bevel=3)
+        m.box(ha, -2, hz + 3, hb, 1, hz + 3, "metal", 0, 0.0, bevel=3)
+
+    # Огромная сутулая голова с костью поперёк и красным гребнем (Veloren Thug!)
+    head = SM(116)
+    f = -5
+    head.box(-5, f, z0 + 2, 4, 3, zt, "skin", 0, 0.0, bevel=2,
+             shf=lambda x, y, z: -1 if z >= zt - 1 else 0)
+    # Мощная светло-оливковая челюсть
+    head.box(-5, f, z0, 4, 2, z0 + 1, "jaw", 0, 0.0, bevel=1)
+    head.box(-4, f - 1, z0, 3, f - 1, z0 + 2, "jaw", 1, 0.0, bevel=1)
+    head.box(-3, f - 1, z0 - 1, 2, f, z0 - 1, "jaw", -1, 0.0)
+
+    # Широкий красный оскал + выразительные раздельные клыки (красная пасть отлично читается!)
+    head.box(-4, f, z0 + 2, 3, f, z0 + 3, "mouth", 0)
+    head.box(-3, f, z0 + 3, 2, f, z0 + 3, "mouth", -1)
+    for tx in (-2, 1):
+        head.set(tx, f - 1, z0 + 3, "tooth", 0)            # верхние зубы
+    for kx in (-4, 3):
+        head.box(kx, f - 1, z0 + 1, kx, f - 1, z0 + 3, "tooth", 1)  # мощные боковые клыки
+    for kx in (-2, 1):
+        head.set(kx, f - 1, z0 + 1, "tooth", 1)            # короткие нижние зубы
+
+    # Нос с тёмными ноздрями
+    head.box(-1, f - 1, ez, 0, f - 1, ez + 1, "skin_lt", 0)
+    head.set(-1, f - 1, ez, "socket", 0)
+    head.set(0, f - 1, ez, "socket", 0)
+
+    # Крупные светящиеся жёлто-зелёные глаза 2×2 с тёмно-оливковой нависшей бровью
+    for x_in, x_out in ((-2, -3), (1, 2)):
+        head.set(x_in, f, ez, "eye_g2", 0)
+        head.set(x_in, f, ez + 1, "eye_g", 0)
+        head.set(x_out, f, ez, "eye_g2", 1)
+        head.set(x_out, f, ez + 1, "eye_g", 1)
+        head.set(x_in, f, ez + 2, "skin", -2)
+        head.set(x_out, f, ez + 2, "skin", -2)
+    head.set(-4, f, ez + 1, "socket", 0)
+    head.set(3, f, ez + 1, "socket", 0)
+
+    # Длинные мощные уши в стороны
+    for x_base, step in ((-6, -1), (5, 1)):
+        head.box(x_base, -2, ez - 1, x_base, 0, ez + 1, "skin", 0)
+        head.set(x_base, -2, ez, "ear_in", 0)
+        head.box(x_base + step, -2, ez - 1, x_base + step, 0, ez + 1, "skin", 0)
+        head.box(x_base + 2 * step, -1, ez, x_base + 2 * step, 0, ez + 1, "skin_lt", 0)
+        head.box(x_base + 3 * step, -1, ez, x_base + 3 * step, 0, ez + 1, "skin_lt", 0)
+        head.set(x_base + 4 * step, 0, ez + 1, "skin_lt", 1)
+
+    # Нахмуренная надбровная дуга Громилы (выступает на 1 воксель вперёд, как в Veloren Thug)
+    head.box(-4, f - 1, ez + 2, -2, f - 1, ez + 2, "skin", -1)
+    head.box(1, f - 1, ez + 2, 3, f - 1, ez + 2, "skin", -1)
+    head.box(-1, f, ez + 2, 0, f, ez + 2, "socket", 0)
+
+    # Костяной головной убор: крупная кость поперёк головы + высокий красный гребень (Veloren Thug!)
+    head.box(-6, -1, zt + 1, 5, 0, zt + 1, "bone", 0)
+    for bx in (-6, 5):
+        head.box(bx, -2, zt + 1, bx, 1, zt + 2, "bone", 1)  # утолщённые концы кости
+    # Красный перьевой/ирокезный гребень вдоль головы до самого лба
+    for y in range(-4, 4):
+        gh = 3 if -2 <= y <= 1 else 2
+        head.box(-1, y, zt + 1, 0, y, zt + gh, "crest", 1 if gh == 3 else 0)
+    head.box(-1, 4, zt - 2, 0, 4, zt + 1, "crest", -1)
+
+    # Грубая массивная дубина с железными обручами и костяным шипом
+    weapon = SM(117)
+    wx = 9
+    weapon.box(wx - 1, -1, hz - 3, wx, 0, hz + 5, "wood", -1, 0.0)
+    weapon.box(wx - 1, -1, hz + 4, wx, 0, hz + 4, "leather", 0)
+    # Утолщённая ударная часть дубины
+    weapon.box(wx - 2, -2, hz + 6, wx + 1, 1, hz + 14, "wood", 0, 0.0, bevel=1,
+               shf=lambda x, y, z: 1 if z >= hz + 11 else (-1 if z <= hz + 7 else 0))
+    # Железные обручи на дубине
+    for oz in (hz + 7, hz + 12):
+        weapon.box(wx - 2, -2, oz, wx + 1, 1, oz, "metal", 0, 0.0, bevel=1)
+    # Костяные шипы, пробивающие дубину
+    weapon.box(wx - 3, -1, hz + 10, wx + 2, 0, hz + 10, "bone", 1)
+    weapon.box(wx - 1, -3, hz + 11, wx, 2, hz + 11, "bone", 1)
+    weapon.box(wx - 1, -1, hz + 15, wx, 0, hz + 16, "bone", 1)
+
+    parts = resolve_parts(
+        {"leg_l": leg_l, "leg_r": leg_r, "torso": torso, "head": head,
+         "hand_l": hand_l, "hand_r": hand_r, "weapon": weapon},
+        GOBLIN_PAL,
+    )
+    return dict(parts=parts, hip=hip, top=top, z0=z0, hz=hz, c=6)
 
 
 # ---------------------------------------------------------------- скелет v4 (череп CW + широкий ржавый меч)
@@ -284,47 +457,39 @@ def head_only_model(name, parts_vox, z_cut):
 
 def main():
     gob = goblin_spec()
-    skel = skeleton_spec()
-    m_gob = merged_model("goblin_v4", gob["parts"])
+    brute = goblin_brute_spec()
+    m_gob = merged_model("goblin_v5", gob["parts"])
+    m_brute = merged_model("goblin_brute_v5", brute["parts"])
     m_hero = H.resolve(H.compose("human", "m", "wanderer", "short", "short", "sword"), {})
     m_hero.name = "hero_ref"
-    m_skel = merged_model("skeleton_v4", skel["parts"])
 
-    for m in (m_gob, m_hero, m_skel):
+    for m in (m_gob, m_hero, m_brute):
         (_, _, z0), (_, _, z1) = m.bounds()
-        print(f"{m.name:12s} z={z1 - z0 + 1:2d} вокс ({(z1 - z0 + 1) * HS:.2f} м), вокселей={len(m.v)}")
+        print(f"{m.name:16s} z={z1 - z0 + 1:2d} вокс ({(z1 - z0 + 1) * HS:.2f} м), вокселей={len(m.v)}")
 
     out_dir = os.path.join(ROOT, "build", "render")
     os.makedirs(out_dir, exist_ok=True)
 
-    full_objs = [
-        scene_object(m_gob, HS, (-1.35, 0.0, 0.0), rot=-16),
-        scene_object(m_hero, HS, (0.0, 0.0, 0.0), rot=-16),
-        scene_object(m_skel, HS, (1.45, 0.0, 0.0), rot=-16),
+    # Общая витрина goblins_v5.json: Разбойник (спереди + сбоку), Герой, Громила (спереди + сбоку)
+    # + крупные планы голов на переднем плане
+    h_gob = head_only_model("gob_head", gob["parts"], gob["z0"] - 1)
+    h_brute = head_only_model("brute_head", brute["parts"], brute["z0"] - 1)
+    objs = [
+        scene_object(m_gob, HS, (-2.8, 0.8, 0.0), rot=-12),
+        scene_object(m_gob, HS, (-1.4, 0.8, 0.0), rot=65),
+        scene_object(m_hero, HS, (0.0, 0.8, 0.0), rot=-12),
+        scene_object(m_brute, HS, (1.6, 0.8, 0.0), rot=-12),
+        scene_object(m_brute, HS, (3.2, 0.8, 0.0), rot=-65),
+        # Крупные планы голов спереди (×1.45 масштаб, без перекрытия заднего ряда)
+        scene_object(h_gob, HS * 1.45, (-1.4, -2.3, 0.0), rot=-10),
+        scene_object(h_brute, HS * 1.45, (1.4, -2.3, 0.0), rot=-10),
     ]
     write_scene(
-        os.path.join(out_dir, "enemies_v4_full.json"),
-        full_objs,
-        camera={"mode": "ortho", "az": 18, "el": 10, "zoom": 1.04},
+        os.path.join(out_dir, "goblins_v5.json"),
+        objs,
+        camera={"mode": "ortho", "az": 0, "el": 22, "zoom": 1.04, "target": [0.1, -0.3, 0.72]},
         ground=True,
-        bg="#4a5160",
-    )
-
-    h_gob = head_only_model("gob_head", gob["parts"], gob["top"] - 1)
-    h_hero = Model("hero_head")
-    h_hero.v = {k: v for k, v in m_hero.v.items() if k[2] >= 12 and abs(k[0]) <= 6}
-    h_skel = head_only_model("skel_head", skel["parts"], skel["top"] - 1)
-    head_objs = [
-        scene_object(h_gob, HS, (-0.95, 0.0, 0.0), rot=-14),
-        scene_object(h_hero, HS, (0.0, 0.0, 0.0), rot=-14),
-        scene_object(h_skel, HS, (0.95, 0.0, 0.0), rot=-14),
-    ]
-    write_scene(
-        os.path.join(out_dir, "enemies_v4_heads.json"),
-        head_objs,
-        camera={"mode": "ortho", "az": 14, "el": 8, "zoom": 1.02},
-        ground=True,
-        bg="#424957",
+        bg="#3d4654",
     )
 
 

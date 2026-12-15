@@ -11,6 +11,7 @@ mod fx;
 mod graphics;
 mod hud;
 mod leaves;
+mod menu;
 mod model;
 mod player;
 mod sky;
@@ -47,7 +48,7 @@ fn main() {
             brightness: 380.0,
             ..default()
         })
-        .add_plugins((tuning::plugin, events::plugin, audio::plugin, sky::plugin, graphics::plugin, fx::plugin, world::plugin, leaves::plugin, player::plugin, enemy::plugin, hud::plugin))
+        .add_plugins((tuning::plugin, events::plugin, audio::plugin, sky::plugin, graphics::plugin, fx::plugin, world::plugin, leaves::plugin, player::plugin, enemy::plugin, hud::plugin, menu::plugin))
         .add_systems(Startup, setup)
         .add_systems(Update, capture)
         .run();
