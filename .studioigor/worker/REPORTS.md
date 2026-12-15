@@ -38,3 +38,10 @@
 - **Файлы:** `tools/voxel/nature.py`, `assets/game/nature.json`.
 - **Проверка:** `python3 tools/voxel/nature.py`, превью Blender `.studioigor/captures/lookdev/nature_biomes.png`.
 - **Что осталось:** перехожу к W7 (стартовое меню и пауза).
+
+## W7. Стартовое меню, пауза и настройки (`eb15145`)
+- **Сделано:** создан `crates/game/src/menu.rs` (подключён в `main.rs`) и `assets/game/game.json` (`title`/`subtitle`). При запуске поверх живого мира на паузе (`Time<Virtual>` на паузе, `InputBlocked(true)`, курсор освобождён) открывается главное меню в тёмно-золотом «готичном» стиле с двойной рамкой, шрифтами `FxAssets.font`/`font_bold`, подсветкой кнопок при наведении (`Hovered`) и звуком клика `assets/sfx/ui_click.wav` (добавлен в `tools/sfx/make_sfx.py`). Кнопки: Новая игра, Продолжить (серая неактивная), Настройки (громкость → `Settings.volume` + `GlobalVolume`, чувствительность → `Settings.mouse_sens`, полный экран → `WindowMode::BorderlessFullscreen`/`Windowed`, Назад), Выход. По `Esc` в игре открывается меню паузы (Продолжить, Настройки, В главное меню, Выход); при закрытии снимаются пауза и `InputBlocked(false)`, курсор захватывается, клик ЛКМ очищается чтобы не триггерить удар. При `VOXEL_CAPTURE` меню скрыто; для кадров добавлен `VOXEL_MENU=1|side|settings|pause`.
+- **2 варианта главного меню (кадры):** центр `.studioigor/captures/gym/w7_menu_center.png` (выбран по умолчанию) и боковая панель слева `.studioigor/captures/gym/w7_menu_side.png` (открывает мир справа); также сняты `w7_menu_settings.png`, `w7_menu_pause.png` и `w7_gameplay.png`.
+- **Файлы:** `crates/game/src/menu.rs`, `crates/game/src/main.rs`, `assets/game/game.json`, `tools/sfx/make_sfx.py`, `assets/sfx/ui_click.wav`.
+- **Проверка:** `cargo build` без ошибок и предупреждений; все 5 кадров просмотрены глазами.
+- **Замечание менеджеру:** в `player.rs` можно при желании умножить `tuning.cam_sens` на `settings.mouse_sens` из `crate::menu::Settings` (чужой файл не правил). Перехожу к W8 (предметы мира для мест).
