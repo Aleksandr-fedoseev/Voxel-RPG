@@ -26,7 +26,16 @@ pub fn plugin(app: &mut App) {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Goblin,
+    /// Гоблин-громила: ИИ гоблина со своими параметрами (tuning.brute_*).
+    Brute,
     Troll,
+}
+
+impl Kind {
+    /// Гоблины (разбойник и громила) — общий ИИ, оглушение и позы.
+    pub fn goblinoid(self) -> bool {
+        matches!(self, Kind::Goblin | Kind::Brute)
+    }
 }
 
 /// Приём тролля.
@@ -121,6 +130,7 @@ struct Telegraph {
 #[derive(Resource)]
 struct EnemyAssets {
     goblin: ModelAsset,
+    brute: ModelAsset,
     troll: ModelAsset,
 }
 
@@ -141,8 +151,9 @@ fn setup(
     tuning: Res<Tuning>,
 ) {
     let goblin = ModelAsset::new(load_json::<ModelData>("goblin.json"), &mut meshes);
+    let brute = ModelAsset::new(load_json::<ModelData>("goblin_brute.json"), &mut meshes);
     let troll = ModelAsset::new(load_json::<ModelData>("troll.json"), &mut meshes);
-    let assets = EnemyAssets { goblin, troll };
+    let assets = EnemyAssets { goblin, brute, troll };
     commands.insert_resource(TelegraphAssets {
         disc: meshes.add(Circle::new(1.0)),
         ring: meshes.add(Annulus::new(0.9, 1.0)),
@@ -153,6 +164,11 @@ fn setup(
         let a = i as f32 / tuning.goblin_count as f32 * std::f32::consts::TAU;
         let p = Vec2::new(a.cos(), a.sin()) * (6.0 + (i % 2) as f32 * 2.5);
         spawn_enemy(&mut commands, &mut materials, &assets, &arena, &tuning, Kind::Goblin, p);
+    }
+    let brutes = if troll_test { 0 } else { tuning.brute_count };
+    for i in 0..brutes {
+        let a = (i as f32 + 0.5) / brutes as f32 * std::f32::consts::TAU;
+        spawn_enemy(&mut commands, &mut materials, &assets, &arena, &tuning, Kind::Brute, Vec2::new(a.cos(), a.sin()) * 9.0);
     }
     let troll_at = if troll_test {
         let far = std::env::var("VOXEL_TROLLMOVE").is_ok_and(|m| m == "leap");
@@ -179,6 +195,7 @@ fn spawn_enemy(
 ) -> Entity {
     let (asset, hp, radius, mass, speed) = match kind {
         Kind::Goblin => (&assets.goblin, tuning.goblin_hp, 0.45, 1.0, tuning.goblin_speed),
+        Kind::Brute => (&assets.brute, tuning.brute_hp, 0.6, 2.2, tuning.brute_speed),
         Kind::Troll => (&assets.troll, tuning.troll_hp, 1.4, 5.0, tuning.troll_speed),
     };
     let mat = vox_material(materials);
@@ -310,7 +327,7 @@ fn ai(
         t.translation = np;
         t.rotation = Quat::from_rotation_y(en.yaw);
         let hs = Vec2::new(en.vel.x, en.vel.z).length();
-        en.phase += hs * dt * if en.kind == Kind::Troll { 1.2 } else { 3.2 };
+        en.phase += hs * dt * match en.kind { Kind::Troll => 1.2, Kind::Brute => 2.3, Kind::Goblin => 3.2 };
     }
 }
 
@@ -335,13 +352,13 @@ fn attack(
     let hero = pt.translation;
     let mut attackers = q
         .iter()
-        .filter(|(_, en, _)| en.kind == Kind::Goblin && matches!(en.atk, Atk::Windup | Atk::Strike))
+        .filter(|(_, en, _)| en.kind.goblinoid() && matches!(en.atk, Atk::Windup | Atk::Strike))
         .count();
-    let cfg = tuning.goblin_attack.clone();
     for (e, mut en, t) in &mut q {
-        if en.kind != Kind::Goblin {
+        if !en.kind.goblinoid() {
             continue;
         }
+        let cfg = if en.kind == Kind::Brute { &tuning.brute_attack } else { &tuning.goblin_attack };
         en.atk_cd -= dt;
         en.dizzy -= dt;
         let to = hero - t.translation;
@@ -891,7 +908,7 @@ fn combat(
                 en.vel += dir * kb + lift;
                 en.on_ground = false;
             }
-            en.stagger = if en.kind == Kind::Troll { 0.15 } else { 0.45 };
+            en.stagger = match en.kind { Kind::Troll => 0.15, Kind::Brute => 0.28, Kind::Goblin => 0.45 };
             if a.stun > 0.0 {
                 stun(&mut commands, &fx, &mut en, t, a.stun);
             }
@@ -933,7 +950,7 @@ fn combat(
 fn stun(commands: &mut Commands, fx: &FxAssets, en: &mut Enemy, t: &Transform, time: f32) {
     let fresh = en.dizzy <= 0.0;
     match en.kind {
-        Kind::Goblin => {
+        Kind::Goblin | Kind::Brute => {
             en.dizzy = en.dizzy.max(time);
             en.atk = if en.atk == Atk::Strike { Atk::Strike } else { Atk::Idle };
         }
@@ -959,7 +976,7 @@ fn parried(
 ) {
     for m in msgs.read() {
         let Ok((mut en, t)) = q.get_mut(m.target) else { continue };
-        if en.kind == Kind::Goblin {
+        if en.kind.goblinoid() {
             en.atk = Atk::Idle;
             en.atk_cd = 1.0;
             en.stagger = en.stagger.max(0.3);
@@ -987,7 +1004,7 @@ fn stun_fx(
     *every = 0.09;
     let now = time.elapsed_secs();
     for (en, t) in &q {
-        let show = en.dizzy > 0.0 && (en.kind == Kind::Goblin || en.atk == Atk::Idle);
+        let show = en.dizzy > 0.0 && (en.kind.goblinoid() || en.atk == Atk::Idle);
         if !show {
             continue;
         }
@@ -1001,6 +1018,7 @@ fn stun_fx(
 fn assets_color(_assets: &EnemyAssets, kind: Kind) -> [i32; 3] {
     match kind {
         Kind::Goblin => [138, 154, 60],
+        Kind::Brute => [96, 128, 52],
         Kind::Troll => [120, 135, 110],
     }
 }
@@ -1021,6 +1039,7 @@ fn explode(
 ) {
     let asset = match en.kind {
         Kind::Goblin => &assets.goblin,
+        Kind::Brute => &assets.brute,
         Kind::Troll => &assets.troll,
     };
     let total: usize = asset.parts.iter().map(|p| p.cubes.len()).sum();
@@ -1348,7 +1367,8 @@ fn animate(
                 continue;
             }
         }
-        let pose = if troll { None } else { goblin_pose(en, &tuning.goblin_attack) };
+        let cfg = if en.kind == Kind::Brute { &tuning.brute_attack } else { &tuning.goblin_attack };
+        let pose = if troll { None } else { goblin_pose(en, cfg) };
         let lean = pose.map(|p| p.0).unwrap_or(0.0);
         set(
             Some(rig.body),
@@ -1457,7 +1477,7 @@ fn hp_bars(
     let Ok((camera, cam_t)) = cam.single() else { return };
     for (e, mut en, _) in &mut enemies {
         if en.bar.is_none() && en.hp < en.max_hp {
-            let w = if en.kind == Kind::Troll { 120.0 } else { 56.0 };
+            let w = match en.kind { Kind::Troll => 120.0, Kind::Brute => 80.0, Kind::Goblin => 56.0 };
             let fill = commands
                 .spawn((
                     Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
@@ -1487,7 +1507,7 @@ fn hp_bars(
             commands.entity(b).despawn();
             continue;
         };
-        let w = if en.kind == Kind::Troll { 120.0 } else { 56.0 };
+        let w = match en.kind { Kind::Troll => 120.0, Kind::Brute => 80.0, Kind::Goblin => 56.0 };
         if let Ok(p) = camera.world_to_viewport(cam_t, t.translation + Vec3::Y * (en.height + 0.35)) {
             node.left = Val::Px(p.x - w * 0.5);
             node.top = Val::Px(p.y);

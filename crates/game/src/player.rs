@@ -21,7 +21,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (mouse_look, take_damage, control, weapon_visuals, animate, camera_follow).chain().in_set(PlayerSet),
+            (mouse_look, take_damage, control, weapon_visuals, equip_visuals, animate, camera_follow).chain().in_set(PlayerSet),
         )
         .add_systems(
             PostUpdate,
@@ -86,6 +86,24 @@ pub struct Player {
     pub calm: f32,
     /// >0 — идёт движение «достать/убрать» (0…SWAP_TIME); в середине оружие переходит в руку/за спину.
     pub swap: f32,
+    /// Индекс в tuning.outfits.
+    pub outfit: usize,
+}
+
+/// Видимая броня героя: предметы из equipment.json, надетые на части модели.
+#[derive(Resource)]
+struct HeroEquip(Vec<(String, Entity)>);
+
+#[derive(Deserialize)]
+struct EquipItem {
+    attach: String,
+    voxels: Vec<i32>,
+}
+
+#[derive(Deserialize)]
+struct EquipFile {
+    scale: f32,
+    items: std::collections::HashMap<String, EquipItem>,
 }
 
 /// Длительность движения «достать/убрать оружие», с.
@@ -322,6 +340,12 @@ fn setup(
                 armed: false,
                 calm: 0.0,
                 swap: 0.0,
+                // VOXEL_OUTFIT=<n> — комплект брони для кадров самопроверки
+                outfit: std::env::var("VOXEL_OUTFIT")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(tuning.start_outfit)
+                    .min(tuning.outfits.len().saturating_sub(1)),
             },
         ))
         .id();
@@ -362,6 +386,29 @@ fn setup(
         hw.l.push(if set.l.is_empty() { None } else { Some((spawn(&set.l, rig.hand_l.expect("hand_l")), reach_of(&set.l))) });
     }
     commands.insert_resource(hw);
+    // броня: координаты предметов — от сустава части, x = 0 — центр вокселя на оси симметрии
+    let ef: EquipFile = load_json("equipment.json");
+    let mut equip = Vec::new();
+    for (id, it) in &ef.items {
+        let parent = match it.attach.as_str() {
+            "head" => rig.head,
+            "hand_l" => rig.hand_l,
+            "hand_r" => rig.hand_r,
+            _ => Some(rig.torso),
+        };
+        let Some(parent) = parent else { continue };
+        let e = commands
+            .spawn((
+                Mesh3d(meshes.add(build_mesh(&it.voxels, Vec3::new(0.5, 0.0, 0.0), ef.scale))),
+                MeshMaterial3d(mat.clone()),
+                Transform::IDENTITY,
+                Visibility::Hidden,
+                ChildOf(parent),
+            ))
+            .id();
+        equip.push((id.clone(), e));
+    }
+    commands.insert_resource(HeroEquip(equip));
     commands.entity(player).insert(rig);
 
     let torso = asset.data.parts.iter().find(|p| p.name == "torso").unwrap();
@@ -678,6 +725,12 @@ fn control(
         if p.swap >= SWAP_TIME {
             p.swap = 0.0;
         }
+    }
+    // C — следующий комплект брони (пока нет инвентаря)
+    if captured && keys.just_pressed(KeyCode::KeyC) && !tuning.outfits.is_empty() {
+        p.outfit = (p.outfit + 1) % tuning.outfits.len();
+        world_label(&mut commands, &fx, tr.translation + Vec3::Y * 2.4, &tuning.outfits[p.outfit].name,
+            Color::srgb(0.8, 0.9, 1.0));
     }
     let toggle = captured && keys.just_pressed(KeyCode::KeyX);
     let auto_sheathe = p.armed && p.calm > tuning.sheathe_after && auto.is_none() && auto_sp.is_none();
@@ -1045,6 +1098,27 @@ fn weapon_visuals(
         }
         if i == p.weapon {
             place(&mut commands, e, rig.hand_l, &w.back_l);
+        }
+    }
+}
+
+/// Показывает предметы брони из текущего комплекта.
+fn equip_visuals(
+    tuning: Res<Tuning>,
+    q: Query<&Player>,
+    equip: Res<HeroEquip>,
+    mut vis: Query<&mut Visibility>,
+    mut last: Local<Option<usize>>,
+) {
+    let Ok(p) = q.single() else { return };
+    if *last == Some(p.outfit) {
+        return;
+    }
+    *last = Some(p.outfit);
+    let on = tuning.outfits.get(p.outfit).map(|o| o.items.as_slice()).unwrap_or(&[]);
+    for (id, e) in &equip.0 {
+        if let Ok(mut v) = vis.get_mut(*e) {
+            *v = if on.contains(id) { Visibility::Inherited } else { Visibility::Hidden };
         }
     }
 }

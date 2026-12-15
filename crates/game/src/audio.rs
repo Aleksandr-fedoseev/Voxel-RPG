@@ -174,6 +174,7 @@ fn play_events(
 fn kind_scale(kind: Kind, mix: &SfxMix) -> (f32, f32) {
     match kind {
         Kind::Goblin => (1.0, 1.0),
+        Kind::Brute => (1.15, 0.85),
         Kind::Troll => (mix.troll_volume, mix.troll_pitch),
     }
 }

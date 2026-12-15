@@ -17,6 +17,13 @@
   "trail_life": 0.18,
   "hero_mana": 100,
   "sheathe_after": 5.0,
+  "outfits": [
+    { "name": "Без брони", "items": [] },
+    { "name": "Кожаная броня", "items": ["helm_leather", "pauldrons_leather", "chest_leather"] },
+    { "name": "Кольчуга и капюшон", "items": ["helm_hood", "chest_chain", "cloak"] },
+    { "name": "Латы", "items": ["helm_iron", "pauldrons_iron", "chest_plate", "cloak"] }
+  ],
+  "start_outfit": 0,
   "mana_regen": 9.0,
   "start_weapon": 0,
 
@@ -155,6 +162,9 @@
   "goblin_max_attackers": 2,
   "goblin_attack": { "range": 1.7, "windup": 0.45, "strike": 0.12, "recover": 0.5, "cooldown": 1.6,
     "damage": 8, "arc_deg": 110, "lunge": 5.5, "knockback": 4.5, "lift": 2.0 },
+  "brute_hp": 220, "brute_speed": 1.7, "brute_count": 2,
+  "brute_attack": { "range": 2.1, "windup": 0.8, "strike": 0.16, "recover": 0.8, "cooldown": 2.4,
+    "damage": 18, "arc_deg": 120, "lunge": 3.5, "knockback": 8.0, "lift": 3.5 },
   "troll_moves": {
     "vuln_mult": 1.5,
     "smash": { "windup": 0.95, "strike": 0.13, "recover": 1.0, "cooldown": 2.8, "damage": 30,

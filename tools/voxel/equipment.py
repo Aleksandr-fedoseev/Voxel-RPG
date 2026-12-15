@@ -127,17 +127,22 @@ def make_helm_hood():
 
 
 # ================================================================ НАПЛЕЧНИКИ (attach: torso)
-# Локальные координаты торса: x in [-6..6], y in [-3..2], z in [0..7].
+# Локальные координаты торса: x in [-6..6], y in [-3..2], z in [0..T] — T берётся из пропорций
+# героя (hero.py), чтобы броня садилась на торс любой высоты.
+_R = H.dims("human", "m")
+T = _R["top"] - _R["hip"]          # верх торса над тазом (v6: 9)
+
+
 def make_pauldrons_leather():
     m = Model("pauldrons_leather", 4)
     for s in (-1, 1):
         x0, x1 = sorted((s * 4, s * 7))
-        box(m, x0, -4, 5, x1, 3, 8, LEATHER, 0.25, 0.90, bevel=2)
+        box(m, x0, -4, T - 2, x1, 3, T + 1, LEATHER, 0.25, 0.90, bevel=2)
         # Тёмная нижняя кромка и золотые заклёпки
-        box(m, x0, -4, 5, x1, 3, 5, LEATHER, 0.05, 0.20, bevel=1)
-        m.v[(s * 6, -4, 6)] = hx(GOLD[2])
-        m.v[(s * 6, 3, 6)] = hx(GOLD[1])
-        m.v[(s * 7, -1, 7)] = hx(GOLD[2])
+        box(m, x0, -4, T - 2, x1, 3, T - 2, LEATHER, 0.05, 0.20, bevel=1)
+        m.v[(s * 6, -4, T - 1)] = hx(GOLD[2])
+        m.v[(s * 6, 3, T - 1)] = hx(GOLD[1])
+        m.v[(s * 7, -1, T)] = hx(GOLD[2])
     return m
 
 
@@ -146,27 +151,28 @@ def make_pauldrons_iron():
     for s in (-1, 1):
         x0, x1 = sorted((s * 4, s * 8))
         # Нижний ярус пластины
-        box(m, x0, -4, 5, x1, 3, 7, IRON, 0.25, 0.75, bevel=2)
+        box(m, x0, -4, T - 2, x1, 3, T, IRON, 0.25, 0.75, bevel=2)
         # Верхний усиленный гребень наплечника
         x2, x3 = sorted((s * 4, s * 7))
-        box(m, x2, -4, 7, x3, 3, 9, IRON, 0.55, 1.0, bevel=2)
+        box(m, x2, -4, T, x3, 3, T + 2, IRON, 0.55, 1.0, bevel=2)
         # Золотая окантовка по краю
-        box(m, x0, -4, 5, x1, 3, 5, GOLD, 0.45, 0.75, bevel=1)
-        m.v[(s * 6, -4, 8)] = hx(GOLD[3])
+        box(m, x0, -4, T - 2, x1, 3, T - 2, GOLD, 0.45, 0.75, bevel=1)
+        m.v[(s * 6, -4, T + 1)] = hx(GOLD[3])
     return m
 
 
 # ================================================================ ПЛАЩ (attach: torso)
 def make_cloak():
     m = Model("cloak", 6)
-    # Застёжка на плечах (z=7)
-    box(m, -5, -4, 7, -3, 3, 7, CLOAK_CLOTH, 0.45, 0.80)
-    box(m, 3, -4, 7, 5, 3, 7, CLOAK_CLOTH, 0.45, 0.80)
-    m.v[(-4, -4, 7)] = hx(GOLD[3])
-    m.v[(4, -4, 7)] = hx(GOLD[3])
-    # Полотнище плаща за спиной (z от 7 вниз до -4, мягко расширяется и отклоняется назад)
-    for z in range(-4, 8):
-        u = (7 - z) / 11.0  # 0 сверху, 1 снизу
+    # Застёжка на плечах
+    box(m, -5, -4, T, -3, 3, T, CLOAK_CLOTH, 0.45, 0.80)
+    box(m, 3, -4, T, 5, 3, T, CLOAK_CLOTH, 0.45, 0.80)
+    m.v[(-4, -4, T)] = hx(GOLD[3])
+    m.v[(4, -4, T)] = hx(GOLD[3])
+    # Полотнище плаща за спиной (от плеч до середины бедра, мягко расширяется и отклоняется назад)
+    bottom = -5
+    for z in range(bottom, T + 1):
+        u = (T - z) / float(T - bottom)  # 0 сверху, 1 снизу
         hw = 5 + int(round(u * 1.6))
         y = 3 + int(round(u * 2.2))
         for x in range(-hw, hw + 1):
@@ -174,11 +180,11 @@ def make_cloak():
             fold = 0.14 if (abs(x) % 3 == 0) else -0.06
             t = 0.75 - 0.45 * u + fold
             c = ramp(CLOAK_CLOTH, t)
-            if z == -4:
+            if z == bottom:
                 c = hx(GOLD[1])  # Золотая кайма по подолу
             m.v[(x, y, z)] = c
             # Толщина 1–2 вокселя, чтобы плащ не светился щелями при наклоне
-            if z < 7 and u > 0.25 and y > 3:
+            if z < T and u > 0.25 and y > 3:
                 m.v[(x, y - 1, z)] = ramp(CLOAK_CLOTH, max(0.0, t - 0.15))
     return m
 
@@ -186,14 +192,15 @@ def make_cloak():
 # ================================================================ НАГРУДНИКИ (attach: torso)
 def make_chest_leather():
     m = Model("chest_leather", 7)
-    # Кожаная бригантина поверх торса (чуть шире: y=-4..3, z=1..7)
-    box(m, -5, -4, 2, 5, -4, 7, LEATHER, 0.25, 0.85, bevel=1)
-    box(m, -5, 3, 2, 5, 3, 7, LEATHER, 0.15, 0.70, bevel=1)
+    # Кожаная бригантина поверх торса (чуть шире: y=-4..3)
+    box(m, -5, -4, 2, 5, -4, T, LEATHER, 0.25, 0.85, bevel=1)
+    box(m, -5, 3, 2, 5, 3, T, LEATHER, 0.15, 0.70, bevel=1)
     for s in (-1, 1):
-        box(m, s * 6, -3, 3, s * 6, 2, 7, LEATHER, 0.20, 0.75)
+        box(m, s * 6, -3, 3, s * 6, 2, T, LEATHER, 0.20, 0.75)
     # Объёмная диагональная перевязь и горизонтальный пояс с золотой пряжкой
-    for i in range(6):
-        x = -4 + int(round(i * 1.6))
+    n = T - 1
+    for i in range(n):
+        x = -4 + int(round(i * 8 / max(1, n - 1)))
         z = 2 + i
         m.v[(x, -4, z)] = hx(LEATHER[0])
         if x + 1 <= 4:
@@ -202,9 +209,9 @@ def make_chest_leather():
     m.clear(-4, -3, 1, 4, 2, 1)
     box(m, -1, -5, 1, 1, -5, 1, GOLD, 0.65, 0.95)
     # Вырез у горла и металлические клёпки
-    m.clear(-1, -4, 7, 1, -4, 7)
+    m.clear(-1, -4, T, 1, -4, T)
     for x in (-4, 4):
-        for z in (3, 5):
+        for z in (3, T // 2 + 1, T - 2):
             m.v[(x, -4, z)] = hx(IRON[3])
     return m
 
@@ -212,11 +219,11 @@ def make_chest_leather():
 def make_chest_chain():
     m = Model("chest_chain", 8)
     # Кольчужная рубаха поверх торса с характерной «шашечкой»
-    for z in range(1, 8):
+    for z in range(1, T + 1):
         for x in range(-5, 6):
             for y in (-4, 3):
                 c = CHAIN[2 if (x + z) % 2 == 0 else 0]
-                if z == 7 and y == -4 and abs(x) <= 1:
+                if z == T and y == -4 and abs(x) <= 1:
                     continue  # Вырез ворота
                 m.v[(x, y, z)] = hx(c)
         for y in range(-3, 3):
@@ -238,16 +245,16 @@ def make_chest_chain():
 def make_chest_plate():
     m = Model("chest_plate", 9)
     # Массивная латная кираса с выступающими грудными пластинами и золотой кромкой
-    box(m, -5, -4, 2, 5, -4, 7, IRON, 0.30, 0.90, bevel=1)
-    box(m, -5, 3, 2, 5, 3, 7, IRON, 0.20, 0.75, bevel=1)
+    box(m, -5, -4, 2, 5, -4, T, IRON, 0.30, 0.90, bevel=1)
+    box(m, -5, 3, 2, 5, 3, T, IRON, 0.20, 0.75, bevel=1)
     for s in (-1, 1):
-        box(m, s * 6, -3, 3, s * 6, 2, 7, IRON, 0.25, 0.80)
+        box(m, s * 6, -3, 3, s * 6, 2, T, IRON, 0.25, 0.80)
     # Выпуклая передняя пластина с центральным ребром жёсткости
-    box(m, -3, -5, 3, 3, -5, 6, IRON, 0.55, 0.95, bevel=1)
-    box(m, 0, -5, 3, 0, -5, 6, IRON, 0.95, 1.0)
+    box(m, -3, -5, 3, 3, -5, T - 1, IRON, 0.55, 0.95, bevel=1)
+    box(m, 0, -5, 3, 0, -5, T - 1, IRON, 0.95, 1.0)
     # Золотая кромка снизу кирасы и по горжету
     box(m, -5, -4, 2, 5, -4, 2, GOLD, 0.55, 0.85)
-    box(m, -3, -4, 7, 3, -4, 7, GOLD, 0.65, 0.95)
+    box(m, -3, -4, T, 3, -4, T, GOLD, 0.65, 0.95)
     # Кожаный пояс с золотой пряжкой и короткий табард
     box(m, -5, -4, 1, 5, -4, 1, LEATHER, 0.15, 0.35)
     box(m, -1, -5, 1, 1, -5, 1, GOLD, 0.75, 1.0)

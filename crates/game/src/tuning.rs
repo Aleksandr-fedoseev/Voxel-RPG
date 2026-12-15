@@ -67,6 +67,13 @@ pub struct Special {
     pub parry: f32,
 }
 
+/// Комплект видимой брони героя.
+#[derive(Deserialize, Clone)]
+pub struct Outfit {
+    pub name: String,
+    pub items: Vec<String>,
+}
+
 /// Оружие: серия ударов на ЛКМ + особый приём на ПКМ. Модель — assets/game/weapons.json по id.
 #[derive(Deserialize, Clone)]
 pub struct Weapon {
@@ -174,6 +181,9 @@ pub struct Tuning {
     pub mana_regen: f32,
     /// Оружие на клавишах 1…N (в арене — для сравнения; в игре задаст класс).
     pub weapons: Vec<Weapon>,
+    /// Комплекты брони (предметы из equipment.json); C — следующий комплект.
+    pub outfits: Vec<Outfit>,
+    pub start_outfit: usize,
     pub start_weapon: usize,
     pub goblin_hp: f32,
     pub goblin_speed: f32,
@@ -192,6 +202,11 @@ pub struct Tuning {
     pub evade_speed: f32,
     pub goblin_max_attackers: usize,
     pub goblin_attack: EnemyAttack,
+    /// Гоблин-громила: медленнее, крепче, бьёт тяжелее (ИИ — как у гоблина).
+    pub brute_hp: f32,
+    pub brute_speed: f32,
+    pub brute_count: usize,
+    pub brute_attack: EnemyAttack,
     pub troll_moves: TrollMoves,
 }
 
