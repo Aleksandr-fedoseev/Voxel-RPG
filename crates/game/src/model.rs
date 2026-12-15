@@ -107,6 +107,7 @@ pub fn build_mesh(vox: &[i32], origin: Vec3, scale: f32) -> Mesh {
 /// Готовая к спавну модель: меши частей и их положение относительно родителя.
 pub struct ModelAsset {
     pub data: ModelData,
+    #[allow(dead_code)]
     pub root_origin: Vec3,
     pub parts: Vec<PartAsset>,
     /// Максимальная высота модели в метрах (для полосок HP, цифр урона).
@@ -120,7 +121,8 @@ pub struct PartAsset {
     pub rest: Vec3,
     /// Локальные (относительно сустава) координаты вокселей в метрах и их цвета — для разлёта при смерти.
     pub cubes: Vec<(Vec3, [i32; 3])>,
-    /// Длина оружия вдоль +Y (для шлейфа).
+    /// Длина оружия вдоль +Y.
+    #[allow(dead_code)]
     pub reach: f32,
 }
 
@@ -163,6 +165,7 @@ impl ModelAsset {
 /// Часть модели (сустав) с позой покоя.
 #[derive(Component)]
 pub struct Part {
+    #[allow(dead_code)]
     pub name: &'static str,
     pub rest: Vec3,
     pub index: usize,

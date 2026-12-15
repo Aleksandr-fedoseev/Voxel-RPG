@@ -167,7 +167,6 @@ impl Rig {
 #[derive(Resource)]
 pub struct HeroInfo {
     pub shoulder: Vec3,
-    pub reach: f32,
     pub mat: Handle<StandardMaterial>,
 }
 
@@ -343,8 +342,7 @@ fn setup(
     let torso = asset.data.parts.iter().find(|p| p.name == "torso").unwrap();
     let sh = Vec3::from_array(asset.data.shoulder_r.unwrap_or([-6.5, 0.0, 12.0]));
     let shoulder = v2b((sh - Vec3::from_array(torso.pivot)) * asset.data.scale);
-    let reach = asset.parts.iter().find(|p| p.name == "weapon").map(|p| p.reach).unwrap_or(1.0);
-    commands.insert_resource(HeroInfo { shoulder, reach, mat });
+    commands.insert_resource(HeroInfo { shoulder, mat });
     if std::env::var("VOXEL_AUTODODGE").is_ok() {
         commands.insert_resource(AutoDodge { every: 0.55, t: 2.0 });
     }

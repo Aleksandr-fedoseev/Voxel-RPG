@@ -7,6 +7,8 @@ use crate::model::load_json;
 
 #[derive(Deserialize, Clone)]
 pub struct Attack {
+    /// Имя для человека, правящего tuning.json.
+    #[allow(dead_code)]
     pub name: String,
     pub windup: f32,
     pub swing: f32,
