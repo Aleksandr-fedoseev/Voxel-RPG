@@ -1,0 +1,120 @@
+{
+  "seed": 1337,
+  "block": 0.5,
+  "view_chunks": 7,
+  "base_height": 10,
+  "biome_scale": 340,
+  "biome_sharpness": 42,
+  "biomes": [
+    {
+      "name": "луг",
+      "temp": 0.62,
+      "moist": 0.42,
+      "amp": 6,
+      "scale": 70,
+      "grass": [
+        "#4a9a2e",
+        "#62b737",
+        "#8fcb43",
+        "#bccd52"
+      ],
+      "trees": 0.12,
+      "rocks": 0.12,
+      "bushes": 0.35,
+      "tree_kinds": [
+        "oak"
+      ]
+    },
+    {
+      "name": "лес",
+      "temp": 0.42,
+      "moist": 0.66,
+      "amp": 9,
+      "scale": 55,
+      "grass": [
+        "#2c7228",
+        "#3c8a2c",
+        "#56a336",
+        "#77b545"
+      ],
+      "trees": 0.75,
+      "rocks": 0.18,
+      "bushes": 0.5,
+      "tree_kinds": [
+        "pine",
+        "pine",
+        "oak"
+      ]
+    },
+    {
+      "name": "холмы",
+      "temp": 0.36,
+      "moist": 0.3,
+      "amp": 26,
+      "scale": 95,
+      "grass": [
+        "#58953a",
+        "#75a945",
+        "#97b955",
+        "#b3bf6a"
+      ],
+      "trees": 0.08,
+      "rocks": 0.55,
+      "bushes": 0.15,
+      "tree_kinds": [
+        "pine"
+      ],
+      "ridge": 0.3
+    },
+    {
+      "name": "горы",
+      "temp": 0.22,
+      "moist": 0.5,
+      "amp": 75,
+      "scale": 110,
+      "ridge": 0.85,
+      "grass": [
+        "#477d37",
+        "#5c9243",
+        "#77a14f",
+        "#93ab62"
+      ],
+      "trees": 0.12,
+      "rocks": 0.6,
+      "bushes": 0.1,
+      "tree_kinds": [
+        "pine"
+      ]
+    }
+  ],
+  "places": [
+    {
+      "name": "поляна",
+      "x": 0.0,
+      "z": 0.0,
+      "radius": 13.0,
+      "blend": 12.0
+    }
+  ],
+  "soil": [
+    "#8a5b38",
+    "#6e4630"
+  ],
+  "stone": [
+    "#8c8a86",
+    "#6d6a67"
+  ],
+  "path": "#c79b62",
+  "tree_cell": 9,
+  "rock_cell": 14,
+  "bush_cell": 6,
+  "sand": "#e3cf8f",
+  "snow": "#f2f5fa",
+  "water": "#3f8fd6",
+  "sea_level": 7,
+  "snow_line": 44,
+  "cliff": 3,
+  "lake_scale": 160,
+  "lake_threshold": 0.68,
+  "lake_depth": 9
+}

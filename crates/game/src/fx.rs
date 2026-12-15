@@ -7,7 +7,7 @@ use bevy::camera::visibility::NoFrustumCulling;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
-use crate::arena::Arena;
+use crate::world::Terrain;
 use crate::model::srgb_lin;
 
 pub fn plugin(app: &mut App) {
@@ -192,7 +192,7 @@ pub fn sparks(commands: &mut Commands, fx: &FxAssets, at: Vec3, dir: Vec3, n: us
 fn particles(
     mut commands: Commands,
     time: Res<Time>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     mut q: Query<(Entity, &mut Particle, &mut Transform)>,
 ) {
     let dt = time.delta_secs();

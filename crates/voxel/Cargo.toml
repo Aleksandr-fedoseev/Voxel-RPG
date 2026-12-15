@@ -1,0 +1,11 @@
+[package]
+name = "voxel"
+version = "0.1.0"
+edition = "2024"
+
+# Воксельное ядро мира: генерация, чанки, меши. Не зависит от движка (Bevy только рисует результат).
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

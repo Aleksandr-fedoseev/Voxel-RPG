@@ -1,0 +1,278 @@
+//! Мир на воксельном ядре (crates/voxel): столбцы чанков вокруг героя строятся в фоновых
+//! потоках и подгружаются/выгружаются по мере движения; на чанках — природа; ручные места
+//! (поляна с хижиной) ставятся отдельно. Для физики — высота земли и круглые препятствия.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::prelude::*;
+use bevy::tasks::{block_on, AsyncComputeTaskPool, Task};
+use serde::Deserialize;
+use voxel::{build_chunk, build_water, column_range, ChunkPos, Generator, MeshData, Prop, WorldCfg, CHUNK};
+
+use crate::model::{build_mesh, load_json, vox_material};
+
+pub fn plugin(app: &mut App) {
+    app.add_systems(PreStartup, setup).add_systems(Update, stream);
+}
+
+/// Мир для физики и спавна: высота земли и препятствия (деревья, камни, хижина).
+#[derive(Resource)]
+pub struct Terrain {
+    pub wgen: Arc<Generator>,
+    block: f32,
+    /// Препятствия по столбцам чанков: центр XZ и радиус.
+    obstacles: HashMap<(i32, i32), Vec<(Vec2, f32)>>,
+}
+
+impl Terrain {
+    fn col_of(&self, x: f32, z: f32) -> (i32, i32) {
+        let s = CHUNK as f32 * self.block;
+        ((x / s).floor() as i32, (z / s).floor() as i32)
+    }
+
+    /// Высота земли в мировой точке (x, z).
+    pub fn ground(&self, x: f32, z: f32) -> f32 {
+        let (bx, bz) = ((x / self.block).floor() as i32, (z / self.block).floor() as i32);
+        (self.wgen.height(bx, bz) + 1) as f32 * self.block
+    }
+
+    /// Плавная высота (для персонажей): максимум соседних блоков в радиусе r.
+    pub fn ground_smooth(&self, x: f32, z: f32, r: f32) -> f32 {
+        let mut h = self.ground(x, z);
+        for (dx, dz) in [(r, 0.0), (-r, 0.0), (0.0, r), (0.0, -r)] {
+            h = h.max(self.ground(x + dx, z + dz) - self.block * 0.6);
+        }
+        h
+    }
+
+    /// Выталкивает точку из препятствий соседних столбцов.
+    pub fn resolve(&self, p: &mut Vec3, radius: f32) {
+        let (cx, cz) = self.col_of(p.x, p.z);
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let Some(list) = self.obstacles.get(&(cx + dx, cz + dz)) else { continue };
+                for (c, r) in list {
+                    let d = Vec2::new(p.x, p.z) - *c;
+                    let min = r + radius;
+                    let len = d.length();
+                    if len < min && len > 1e-4 {
+                        let push = d / len * (min - len);
+                        p.x += push.x;
+                        p.z += push.y;
+                    }
+                }
+            }
+        }
+    }
+
+    fn add_obstacle(&mut self, at: Vec2, r: f32) {
+        let key = self.col_of(at.x, at.y);
+        self.obstacles.entry(key).or_default().push((at, r));
+    }
+}
+
+/// Модели природы и построек (пока из arena.json; позже — набор природы от воркера).
+#[derive(Deserialize)]
+struct PropFile {
+    prop_scale: f32,
+    models: HashMap<String, Vec<i32>>,
+}
+
+/// Загруженный столбец чанков: меши и природа.
+struct Column {
+    ents: Vec<Entity>,
+}
+
+/// Результат фоновой задачи: меши чанков столбца и природа на нём.
+struct ColumnBuild {
+    /// Меши чанков: (позиция, твёрдое, вода).
+    meshes: Vec<(ChunkPos, MeshData, MeshData)>,
+    props: Vec<Prop>,
+}
+
+#[derive(Resource)]
+struct Streamer {
+    mat: Handle<StandardMaterial>,
+    water: Handle<StandardMaterial>,
+    props: HashMap<String, Handle<Mesh>>,
+    loaded: HashMap<(i32, i32), Column>,
+    tasks: Vec<((i32, i32), Task<ColumnBuild>)>,
+    view: i32,
+}
+
+/// Сколько столбцов строится одновременно.
+const IN_FLIGHT: usize = 6;
+
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let cfg: WorldCfg = load_json("world.json");
+    let view = cfg.view_chunks;
+    let wgen = Arc::new(Generator::new(cfg));
+    let mat = vox_material(&mut materials);
+    let water = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 1.0, 1.0, 0.72),
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.08,
+        reflectance: 0.6,
+        ..default()
+    });
+    let pf: PropFile = load_json("arena.json");
+    let mut props = HashMap::new();
+    for (name, v) in &pf.models {
+        props.insert(name.clone(), meshes.add(prop_mesh(v, pf.prop_scale)));
+    }
+    let mut terrain = Terrain { wgen: wgen.clone(), block: wgen.cfg.block, obstacles: HashMap::new() };
+    // ручное место — поляна: хижина и костёр (позже — деревни и данжи из своих файлов)
+    for (name, x, z, rot, r) in [("hut", 8.0, 7.0, 200.0f32, 2.6), ("fire", 4.5, 4.0, 0.0, 0.5)] {
+        let Some(mesh) = props.get(name) else { continue };
+        let pos = Vec3::new(x, terrain.ground(x, z) - 0.02, z);
+        commands.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(rot.to_radians())),
+        ));
+        terrain.add_obstacle(Vec2::new(x, z), r);
+        if name == "fire" {
+            commands.spawn((
+                PointLight { color: Color::srgb(1.0, 0.6, 0.3), intensity: 60_000.0, range: 9.0, ..default() },
+                Transform::from_translation(pos + Vec3::Y * 0.6),
+            ));
+        }
+    }
+    commands.insert_resource(terrain);
+    commands.insert_resource(Streamer { mat, water, props, loaded: HashMap::new(), tasks: Vec::new(), view });
+}
+
+/// Меш модели природы: основание по центру, низ — на земле.
+fn prop_mesh(v: &[i32], scale: f32) -> Mesh {
+    let (mut x0, mut x1, mut y0, mut y1, mut z0) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN, i32::MAX);
+    for c in v.chunks_exact(6) {
+        x0 = x0.min(c[0]);
+        x1 = x1.max(c[0]);
+        y0 = y0.min(c[1]);
+        y1 = y1.max(c[1]);
+        z0 = z0.min(c[2]);
+    }
+    let origin = Vec3::new((x0 + x1 + 1) as f32 / 2.0, (y0 + y1 + 1) as f32 / 2.0, z0 as f32);
+    build_mesh(v, origin, scale)
+}
+
+fn to_mesh(m: MeshData) -> Mesh {
+    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, m.positions);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, m.colors);
+    mesh.insert_indices(Indices::U32(m.indices));
+    mesh
+}
+
+/// Подгрузка столбцов вокруг героя (ближние — первыми) и выгрузка дальних.
+fn stream(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut st: ResMut<Streamer>,
+    mut terrain: ResMut<Terrain>,
+    player: Query<&Transform, With<crate::player::Player>>,
+) {
+    let Ok(pt) = player.single() else { return };
+    let bs = terrain.block;
+    let side = CHUNK as f32 * bs;
+    let (pcx, pcz) = ((pt.translation.x / side).floor() as i32, (pt.translation.z / side).floor() as i32);
+    let r = st.view;
+
+    // готовые столбцы → сущности
+    let mut done = Vec::new();
+    let mut i = 0;
+    while i < st.tasks.len() {
+        if st.tasks[i].1.is_finished() {
+            let (key, task) = st.tasks.swap_remove(i);
+            done.push((key, block_on(task)));
+        } else {
+            i += 1;
+        }
+    }
+    for (key, build) in done {
+        let mut ents = Vec::new();
+        for (cp, md, wd) in build.meshes {
+            let origin = Vec3::new(cp.x as f32, cp.y as f32, cp.z as f32) * side;
+            for (data, mat) in [(md, st.mat.clone()), (wd, st.water.clone())] {
+                if data.indices.is_empty() {
+                    continue;
+                }
+                ents.push(
+                    commands
+                        .spawn((Mesh3d(meshes.add(to_mesh(data))), MeshMaterial3d(mat), Transform::from_translation(origin)))
+                        .id(),
+                );
+            }
+        }
+        for p in build.props {
+            let Some(mesh) = st.props.get(&p.kind) else { continue };
+            let pos = Vec3::new(p.pos[0], p.pos[1] - 0.02, p.pos[2]);
+            ents.push(
+                commands
+                    .spawn((
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(st.mat.clone()),
+                        Transform::from_translation(pos).with_rotation(Quat::from_rotation_y(p.rot.to_radians())),
+                    ))
+                    .id(),
+            );
+            if p.radius > 0.0 {
+                terrain.add_obstacle(Vec2::new(pos.x, pos.z), p.radius);
+            }
+        }
+        st.loaded.insert(key, Column { ents });
+    }
+
+    // выгрузка дальних (с запасом, чтобы не мигало на границе)
+    let far: Vec<(i32, i32)> = st
+        .loaded
+        .keys()
+        .filter(|(x, z)| (x - pcx).pow(2) + (z - pcz).pow(2) > (r + 1).pow(2))
+        .copied()
+        .collect();
+    for key in far {
+        if let Some(col) = st.loaded.remove(&key) {
+            for e in col.ents {
+                commands.entity(e).despawn();
+            }
+        }
+        terrain.obstacles.remove(&key);
+    }
+
+    // новые столбцы: ближние первыми
+    if st.tasks.len() >= IN_FLIGHT {
+        return;
+    }
+    let busy: HashSet<(i32, i32)> = st.tasks.iter().map(|(k, _)| *k).collect();
+    let mut want: Vec<(i32, (i32, i32))> = Vec::new();
+    for dz in -r..=r {
+        for dx in -r..=r {
+            let d2 = dx * dx + dz * dz;
+            let key = (pcx + dx, pcz + dz);
+            if d2 <= r * r && !st.loaded.contains_key(&key) && !busy.contains(&key) {
+                want.push((d2, key));
+            }
+        }
+    }
+    want.sort_unstable();
+    let pool = AsyncComputeTaskPool::get();
+    for (_, key) in want.into_iter().take(IN_FLIGHT - st.tasks.len()) {
+        let wgen = terrain.wgen.clone();
+        let task = pool.spawn(async move {
+            let (lo, hi) = column_range(&wgen, key.0, key.1);
+            let mut meshes = Vec::new();
+            for cy in lo.div_euclid(CHUNK)..=hi.div_euclid(CHUNK) {
+                let cp = ChunkPos { x: key.0, y: cy, z: key.1 };
+                meshes.push((cp, build_chunk(&wgen, cp), build_water(&wgen, cp)));
+            }
+            let (x0, z0) = (key.0 * CHUNK, key.1 * CHUNK);
+            let props = wgen.props(x0, z0, x0 + CHUNK, z0 + CHUNK);
+            ColumnBuild { meshes, props }
+        });
+        st.tasks.push((key, task));
+    }
+}

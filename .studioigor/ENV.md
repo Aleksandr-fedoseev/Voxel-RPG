@@ -21,7 +21,9 @@ RUN: cargo run --release
 TEST: cargo build
 BUILD: cargo build --release
 CAPTURE: VOXEL_AUTOATTACK=1 VOXEL_CAPTURE=$PWD/.studioigor/captures/gym/cap.png VOXEL_CAPTURE_AT=2.6,2.7 cargo run -q
-EDITOR: python3 tools/voxel/export_game.py  # пересобрать модели/арену → assets/game
+EDITOR: python3 tools/voxel/export_game.py  # пересобрать модели → assets/game (оружие: tools/voxel/weapons.py)
+MAP: cargo run --release -p voxel --example map -- assets/game/world.json /tmp/map.ppm 1600 2  # карта мира сверху, 1 px = 1 м
+CAPTURE-ENV: VOXEL_START="x,z" (старт), VOXEL_ORBIT=<рад> (камера сбоку), VOXEL_PITCH, VOXEL_DIST, VOXEL_WEAPON=0..3, VOXEL_AUTOSPECIAL=1, VOXEL_TONEMAP; мир подгружается ~3 с — кадры не раньше 4 с
 
 ## Pitfalls
 - Первая сборка Bevy ~8 минут; dev-профиль с opt-level 3 для зависимостей.

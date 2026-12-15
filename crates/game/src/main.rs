@@ -4,7 +4,6 @@
 //! VOXEL_CAPTURE=<png> [VOXEL_CAPTURE_AT=<сек>] — снять кадр и выйти;
 //! VOXEL_AUTOATTACK=1 — герой сам бьёт серию (для кадров боя).
 
-mod arena;
 mod audio;
 mod enemy;
 mod events;
@@ -14,6 +13,7 @@ mod model;
 mod player;
 mod sky;
 mod tuning;
+mod world;
 
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::pbr::DistanceFog;
@@ -46,7 +46,7 @@ fn main() {
             brightness: 380.0,
             ..default()
         })
-        .add_plugins((tuning::plugin, events::plugin, audio::plugin, sky::plugin, fx::plugin, arena::plugin, player::plugin, enemy::plugin, hud::plugin))
+        .add_plugins((tuning::plugin, events::plugin, audio::plugin, sky::plugin, fx::plugin, world::plugin, player::plugin, enemy::plugin, hud::plugin))
         .add_systems(Startup, setup)
         .add_systems(Update, capture)
         .run();

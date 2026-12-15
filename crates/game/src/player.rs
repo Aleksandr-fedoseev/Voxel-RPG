@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use serde::Deserialize;
 
-use crate::arena::Arena;
+use crate::world::Terrain;
 use crate::events::GameEvent;
 use crate::fx::{hurt_number, sparks, spawn_cube, world_label, FxAssets, SlowMo, Trail, Trauma};
 use crate::model::{build_mesh, load_json, spawn_parts, v2b, vox_material, ModelAsset, ModelData, Part};
@@ -251,7 +251,7 @@ fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     tuning: Res<Tuning>,
     mut window: Query<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
@@ -363,8 +363,13 @@ fn setup(
     }
 }
 
-fn spawn_point(arena: &Arena) -> Vec3 {
-    Vec3::new(0.0, arena.ground(0.0, -3.0), -3.0)
+fn spawn_point(arena: &Terrain) -> Vec3 {
+    // VOXEL_START="x,z" — старт в другой точке мира (для кадров самопроверки)
+    let (x, z) = std::env::var("VOXEL_START")
+        .ok()
+        .and_then(|v| v.split_once(',').and_then(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?))))
+        .unwrap_or((0.0, -3.0));
+    Vec3::new(x, arena.ground(x, z), z)
 }
 
 /// Удары врагов по герою: уклонение кувырком, урон, неуязвимость, смерть.
@@ -384,7 +389,7 @@ fn take_damage(
     mut parried: MessageWriter<Parried>,
     gts: Query<&GlobalTransform>,
     mut vis: Query<&mut Visibility>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
 ) {
     let dt = time.delta_secs();
     let Ok((mut p, tr, rig)) = q.single_mut() else { return };
@@ -554,7 +559,7 @@ fn control(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     tuning: Res<Tuning>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     cam: Res<CamRig>,
     mut strikes: MessageWriter<Strike>,
     mut q: Query<(&mut Player, &mut Transform)>,
@@ -1315,7 +1320,7 @@ fn sample_trail(
 fn camera_follow(
     time: Res<Time<Real>>,
     tuning: Res<Tuning>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     mut cam: ResMut<CamRig>,
     mut trauma: ResMut<Trauma>,
     player: Query<&Transform, (With<Player>, Without<Camera3d>)>,

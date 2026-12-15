@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use crate::arena::Arena;
+use crate::world::Terrain;
 use crate::events::GameEvent;
 use crate::fx::{damage_number, shockwave, sparks, spawn_cube, world_label, FxAssets, HitStop, Trauma};
 use crate::hud::Combo;
@@ -137,7 +137,7 @@ fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     tuning: Res<Tuning>,
 ) {
     let goblin = ModelAsset::new(load_json::<ModelData>("goblin.json"), &mut meshes);
@@ -172,7 +172,7 @@ fn spawn_enemy(
     commands: &mut Commands,
     materials: &mut Assets<StandardMaterial>,
     assets: &EnemyAssets,
-    arena: &Arena,
+    arena: &Terrain,
     tuning: &Tuning,
     kind: Kind,
     at: Vec2,
@@ -238,7 +238,7 @@ fn spawn_enemy(
 
 fn ai(
     time: Res<Time>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     player: Query<(&Transform, &Player), Without<Enemy>>,
     mut q: Query<(Entity, &mut Enemy, &mut Transform)>,
 ) {
@@ -560,7 +560,7 @@ fn troll_attack(
     mut commands: Commands,
     time: Res<Time>,
     tuning: Res<Tuning>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     tel: Res<TelegraphAssets>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut fx: ResMut<FxAssets>,
@@ -788,7 +788,7 @@ fn troll_attack(
 /// кольцо вертушки следует за троллем и держится, пока он крутится.
 fn telegraphs(
     time: Res<Time>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     enemies: Query<(&Transform, &Enemy), Without<Telegraph>>,
     mut tels: Query<(&mut Telegraph, &mut Transform, &MeshMaterial3d<StandardMaterial>)>,
@@ -833,7 +833,7 @@ fn combat(
     mut q: Query<(Entity, &mut Enemy, &Transform, &Rig)>,
     gts: Query<&GlobalTransform>,
     parts: Query<&Part>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     mut events: MessageWriter<GameEvent>,
 ) {
     for s in strikes.read() {
@@ -1405,7 +1405,7 @@ fn respawn(
     mut respawns: ResMut<Respawns>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<EnemyAssets>,
-    arena: Res<Arena>,
+    arena: Res<Terrain>,
     tuning: Res<Tuning>,
     fx: Res<FxAssets>,
     player: Query<&Transform, With<Player>>,
@@ -1436,7 +1436,6 @@ fn respawn(
         let a = fastrand::f32() * std::f32::consts::TAU;
         let r = if k == Kind::Troll { 10.0 } else { 7.0 + fastrand::f32() * 3.0 };
         let p = Vec2::new(ppos.x, ppos.z) + Vec2::new(a.cos(), a.sin()) * r;
-        let p = p.clamp(-arena.half + Vec2::splat(6.0), arena.half - Vec2::splat(6.0));
         spawn_enemy(&mut commands, &mut materials, &assets, &arena, &tuning, k, p);
         let g = Vec3::new(p.x, arena.ground(p.x, p.y), p.y);
         events.write(GameEvent::Spawn { kind: k, pos: g });
