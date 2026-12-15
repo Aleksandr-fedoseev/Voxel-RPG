@@ -20,7 +20,7 @@
   "start_weapon": 0,
 
   "weapons": [
-    { "id": "mace", "name": "Булава", "grip": "one", "arm_len": 0.42, "crit_chance": 0.15,
+    { "id": "mace", "name": "Булава", "grip": "two", "arm_len": 0.36, "crit_chance": 0.15,
       "attacks": [
         { "name": "тяжёлый боковой", "windup": 0.15, "swing": 0.13, "recover": 0.28, "hit_at": 0.5,
           "damage": 20, "range": 2.6, "arc_deg": 150, "knockback": 7.5, "lift": 3.0,
@@ -42,7 +42,7 @@
         "damage": 24, "damage_max": 60, "radius": 2.6, "radius_max": 6.0, "stun": 2.2,
         "knockback": 10.0, "lift": 8.0, "shake": 1.0, "hitstop": 0.15 } },
 
-    { "id": "greatsword", "name": "Двуручный меч", "grip": "two", "arm_len": 0.46, "crit_chance": 0.2,
+    { "id": "greatsword", "name": "Двуручный меч", "grip": "two", "arm_len": 0.38, "crit_chance": 0.2,
       "attacks": [
         { "name": "широкий", "windup": 0.14, "swing": 0.14, "recover": 0.24, "hit_at": 0.5,
           "damage": 18, "range": 3.4, "arc_deg": 200, "knockback": 6.5, "lift": 2.5,

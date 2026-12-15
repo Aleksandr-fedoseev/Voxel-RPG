@@ -993,22 +993,33 @@ fn mir(v: Vec3, left: bool) -> Vec3 {
     if left { Vec3::new(-v.x, v.y, v.z) } else { v }
 }
 
+/// Двуручная хватка (как в Veloren/Cube World): опора — перед грудью у центра тела, а не у плеча;
+/// в стойке оружие направлено вверх-вперёд, правая кисть у гарды, левая ниже на рукояти.
+const TWO_PIVOT: Vec3 = Vec3::new(-0.04, 0.24, 0.08);
+const GUARD_POS: Vec3 = Vec3::new(-0.06, 0.12, 0.3);
+const GUARD_DIR: Vec3 = Vec3::new(0.18, 0.85, 0.5);
+const GRIP_SPAN: f32 = 0.17;
+
+fn guard_rot() -> Quat {
+    blade_rot(GUARD_DIR.normalize())
+}
+
 /// Поза ударной кисти в атаке: (положение у торса, поворот, скрутка корпуса, наклон).
-fn attack_pose(a: &Attack, t: f32, sh: Vec3, rest: Vec3, arm: f32) -> (Vec3, Quat, f32, f32) {
+fn attack_pose(a: &Attack, t: f32, sh: Vec3, rest: Vec3, rest_rot: Quat, arm: f32) -> (Vec3, Quat, f32, f32) {
     let d = a.dirs.map(|v| mir(Vec3::from_array(v), a.left).normalize());
     let at = |dir: Vec3| sh + dir * arm;
     let sgn = if a.left { -1.0 } else { 1.0 };
     let (tw0, tw1) = (a.twist[0] * sgn, a.twist[1] * sgn);
     if t < a.windup {
         let u = ease_out(t / a.windup);
-        (rest.lerp(at(d[0]), u), Quat::IDENTITY.slerp(blade_rot(d[0]), u), tw0 * u, a.lean[0] * u)
+        (rest.lerp(at(d[0]), u), rest_rot.slerp(blade_rot(d[0]), u), tw0 * u, a.lean[0] * u)
     } else if t < a.windup + a.swing {
         let u = ease_out((t - a.windup) / a.swing);
         let dir = path(&d, u);
         (at(dir), blade_rot(dir), tw0 + (tw1 - tw0) * u, a.lean[0] + (a.lean[1] - a.lean[0]) * u)
     } else {
         let u = smooth((t - a.windup - a.swing) / a.recover);
-        (at(d[2]).lerp(rest, u), blade_rot(d[2]).slerp(Quat::IDENTITY, u), tw1 * (1.0 - u), a.lean[1] * (1.0 - u))
+        (at(d[2]).lerp(rest, u), blade_rot(d[2]).slerp(rest_rot, u), tw1 * (1.0 - u), a.lean[1] * (1.0 - u))
     }
 }
 
@@ -1063,6 +1074,14 @@ fn animate(
     if w.grip == "shield" {
         hand_l_off += Vec3::new(-0.04, 0.05, 0.12); // щит чуть впереди, наготове
     }
+    let two = w.grip == "two";
+    // у двуручного «покой» кисти — стойка перед грудью
+    let (rest_main, rest_main_rot) = if two { (GUARD_POS, guard_rot()) } else { (rest_r, Quat::IDENTITY) };
+    if two {
+        let bob = Vec3::new(0.0, 0.025 * p.phase.sin().abs() * s + breathe, -0.04 * s);
+        hand_r_abs = Some(GUARD_POS + bob);
+        hand_r_rot = Quat::from_rotation_x(0.2 * s) * guard_rot();
+    }
 
     match p.state {
         PState::Dodge => {
@@ -1086,6 +1105,11 @@ fn animate(
                 hand_l_off = Vec3::new(-0.08, -0.1, 0.16) * tuck;
                 hand_r_off = Vec3::new(0.08, -0.1, 0.16) * tuck;
                 hand_r_rot = Quat::from_rotation_x(-1.3 * tuck);
+                if two {
+                    // двуручное прижато к груди, клинок вдоль спины кома
+                    hand_r_abs = Some(GUARD_POS.lerp(Vec3::new(-0.04, 0.0, 0.22), tuck));
+                    hand_r_rot = guard_rot().slerp(Quat::from_rotation_x(-0.6), tuck);
+                }
             } else {
                 // рывок как в Trove: присед → низкий прыжок-выпад вперёд → приземление;
                 // голова остаётся сверху и смотрит вперёд
@@ -1101,14 +1125,18 @@ fn animate(
                 hand_l_off = Vec3::new(0.0, 0.06, -0.22) * crouch;
                 hand_r_off = Vec3::new(0.0, 0.06, -0.22) * crouch;
                 hand_r_rot = Quat::from_rotation_x(-0.9 * crouch);
+                if two {
+                    hand_r_abs = Some(GUARD_POS + Vec3::new(0.0, -0.04, -0.1) * crouch);
+                    hand_r_rot = Quat::from_rotation_x(-0.7 * crouch) * guard_rot();
+                }
             }
         }
         PState::Attack => {
             if let Some(atk) = w.attacks.get(p.combo) {
                 let left = atk.left;
-                let sh = mir(hero.shoulder, left);
-                let rest = if left { rest_l } else { rest_r };
-                let (pos, rot, tw, ln) = attack_pose(atk, p.t, sh, rest, w.arm_len);
+                let sh = if two { TWO_PIVOT } else { mir(hero.shoulder, left) };
+                let (rest, rest_rot) = if left { (rest_l, Quat::IDENTITY) } else { (rest_main, rest_main_rot) };
+                let (pos, rot, tw, ln) = attack_pose(atk, p.t, sh, rest, rest_rot, w.arm_len);
                 // щит в толчке смотрит лицом вперёд, не поворачивается «клинком»
                 let rot = if left && w.grip == "shield" { Quat::IDENTITY } else { rot };
                 if left {
@@ -1135,7 +1163,7 @@ fn animate(
         }
         PState::Special => {
             let sp = &w.special;
-            let sh = hero.shoulder;
+            let sh = if two { TWO_PIVOT } else { hero.shoulder };
             let at = |dir: Vec3| sh + dir.normalize() * w.arm_len;
             match sp.kind.as_str() {
                 "charge_slam" => {
@@ -1146,7 +1174,7 @@ fn animate(
                         let u = ease_out((p.t / 0.25).min(1.0));
                         let tremble = Vec3::X * p.charge * 0.02 * (p.t * 55.0).sin();
                         body_off = Vec3::Y * (-0.1 * p.charge * u);
-                        (rest_r.lerp(at(up), u) + tremble, Quat::IDENTITY.slerp(blade_rot(up), u), -0.35 * u)
+                        (rest_main.lerp(at(up), u) + tremble, rest_main_rot.slerp(blade_rot(up), u), -0.35 * u)
                     } else if p.t < SLAM_RISE {
                         (at(up), blade_rot(up), -0.45)
                     } else if p.t < SLAM_HIT {
@@ -1155,12 +1183,10 @@ fn animate(
                         (at(dir), blade_rot(dir), -0.45 + 1.05 * u)
                     } else {
                         let u = smooth((p.t - SLAM_HIT) / (SLAM_END - SLAM_HIT));
-                        (at(down).lerp(rest_r, u), blade_rot(down).slerp(Quat::IDENTITY, u), 0.6 * (1.0 - u))
+                        (at(down).lerp(rest_main, u), blade_rot(down).slerp(rest_main_rot, u), 0.6 * (1.0 - u))
                     };
                     hand_r_abs = Some(pos);
                     hand_r_rot = rot;
-                    hand_l_abs = Some(pos + rot * Vec3::new(0.0, -0.17, 0.0) + Vec3::X * 0.05);
-                    hand_l_rot = rot;
                     torso_rot = Quat::from_rotation_x(ln);
                     head_rot = Quat::from_rotation_x(-ln * 0.4);
                     leg_l = Quat::from_rotation_x(-0.45);
@@ -1217,8 +1243,8 @@ fn animate(
     }
     // двуручник: левая кисть всегда на рукояти ниже правой
     let pos_r = hand_r_abs.unwrap_or(rest_r + hand_r_off);
-    if w.grip == "two" && hand_l_abs.is_none() {
-        hand_l_abs = Some(pos_r + hand_r_rot * Vec3::new(0.0, -0.17, 0.0));
+    if two && hand_l_abs.is_none() {
+        hand_l_abs = Some(pos_r + hand_r_rot * Vec3::new(0.0, -GRIP_SPAN, 0.0));
         hand_l_rot = hand_r_rot;
     }
     if let Ok((_, mut t)) = parts.get_mut(rig.body) {
