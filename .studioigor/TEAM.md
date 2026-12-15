@@ -18,7 +18,7 @@
    ```
 2. **Не трогай чужие файлы.** Менеджер правит: `crates/game/src/enemy.rs`, `player.rs`,
    `hud.rs`, `fx.rs`, `events.rs`, `world.rs`, `sky.rs`, `assets/game/tuning.json`,
-   `tools/voxel/troll.py` (hero.py — теперь твой, см. W5), `tools/voxel/weapons.py`, `crates/voxel/*` (ядро мира), `assets/game/weapons.json` и всё в `.studioigor/` (кроме твоего файла отчётов).
+   `tools/voxel/troll.py`, `tools/voxel/hero.py`, `assets/game/hero.json`, `tools/voxel/weapons.py`, `crates/voxel/*` (ядро мира), `assets/game/weapons.json` и всё в `.studioigor/` (кроме твоего файла отчётов).
    Твои файлы перечислены в каждой задаче. Если без правки чужого файла никак, опиши нужную
    правку в отчёте, менеджер внесёт её сам.
 3. **Git:** коммить обычным `git commit` в ветку `worker`. В сообщениях и коде не должно быть
@@ -191,7 +191,9 @@ W1 (звук) и W2 (гоблин и скелет v3) приняты и влит
 - Превью → `.studioigor/captures/lookdev/props_v1.png` — 4 группы, герой для масштаба.
 - Твои файлы: `tools/voxel/props.py`, `assets/game/props.json`.
 
-### W5. Герой v6: лицо, одежда, броня, видимая экипировка — [ ] воркер
+### W5. Герой v6: лицо, одежда, броня, видимая экипировка — [-] ЗАБРАЛ МЕНЕДЖЕР, воркеру НЕ делать
+**Воркер: не трогай `tools/voxel/hero.py` и `assets/game/hero.json` — их сейчас переделывает менеджер.
+После W8 сразу делай W9 (гоблины v5), потом напиши «задач нет».**
 Зачем: пользователь хочет доделать главного героя. **Порядок задач: W4 → W9 → W6 → W7 → W8 → W5.** Референсы: `~/Документы/GitHub/voxel-rpg/.studioigor/refs/cw_races/*.jpg`,
 `.../refs/cubeworld/*.jpg`. Утверждённые пропорции (DECISIONS #6–9) не меняй.
 - **Лицо и голова** (`tools/voxel/hero.py`): крупнее и выразительнее глаза (белок + цветной зрачок +
