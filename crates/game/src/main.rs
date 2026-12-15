@@ -5,6 +5,7 @@
 //! VOXEL_AUTOATTACK=1 — герой сам бьёт серию (для кадров боя).
 
 mod arena;
+mod audio;
 mod enemy;
 mod events;
 mod fx;
@@ -42,7 +43,7 @@ fn main() {
             brightness: 900.0,
             ..default()
         })
-        .add_plugins((tuning::plugin, events::plugin, fx::plugin, arena::plugin, player::plugin, enemy::plugin, hud::plugin))
+        .add_plugins((tuning::plugin, events::plugin, audio::plugin, fx::plugin, arena::plugin, player::plugin, enemy::plugin, hud::plugin))
         .add_systems(Startup, setup)
         .add_systems(Update, capture)
         .run();
