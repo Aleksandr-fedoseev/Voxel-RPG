@@ -211,7 +211,8 @@ fn setup(
     if std::env::var("VOXEL_AUTODODGE").is_ok() {
         commands.insert_resource(AutoDodge { every: 0.55, t: 2.0 });
     }
-    commands.insert_resource(CamRig { yaw: 0.0, pitch: 0.42, dist: tuning.cam_distance, focus: start });
+    let cam_yaw = std::env::var("VOXEL_CAMYAW").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    commands.insert_resource(CamRig { yaw: cam_yaw, pitch: 0.42, dist: tuning.cam_distance, focus: start });
     if let Ok(mut c) = window.single_mut() {
         c.grab_mode = CursorGrabMode::Locked;
         c.visible = false;
@@ -637,25 +638,32 @@ fn animate(
     let mut hand_r_rot = Quat::from_rotation_x(0.25 * s);
     let mut hand_r_abs: Option<Vec3> = None;
     let mut head_rot = Quat::IDENTITY;
+    let mut head_off = Vec3::ZERO;
+    let mut torso_off = Vec3::ZERO;
+    let mut leg_off = Vec3::ZERO;
 
     match p.state {
         PState::Dodge => {
             let k = (p.t / tuning.dodge_time).clamp(0.0, 1.0);
             let ease = |x: f32| 0.5 - 0.5 * (x.clamp(0.0, 1.0) * std::f32::consts::PI).cos();
             if tuning.dodge_style == "roll" {
-                // кувырок: группировка → оборот вокруг центра «комка» у земли → распрямление
-                let tuck = if k < 0.22 { ease(k / 0.22) } else if k > 0.72 { 1.0 - ease((k - 0.72) / 0.28) } else { 1.0 };
-                let roll = ease((k - 0.06) / 0.8);
-                body_rot = Quat::from_rotation_x(roll * std::f32::consts::TAU);
-                let c = Vec3::new(0.0, 0.58, 0.06);
-                body_off = c - body_rot * c - Vec3::Y * 0.18 * tuck;
-                torso_rot = Quat::from_rotation_x(0.95 * tuck);
-                head_rot = Quat::from_rotation_x(0.55 * tuck);
-                leg_l = Quat::from_rotation_x(-1.55 * tuck);
-                leg_r = Quat::from_rotation_x(-1.35 * tuck);
-                hand_l_off = Vec3::new(-0.1, -0.06, 0.2) * tuck;
-                hand_r_off = Vec3::new(0.1, -0.06, 0.2) * tuck;
-                hand_r_rot = Quat::from_rotation_x(-1.2 * tuck);
+                // кувырок (приём Veloren): сначала тело сжимается в ком — грудь к поясу, голова
+                // в плечи, ноги под себя; потом ровный оборот с постоянной скоростью; потом раскрытие
+                let tuck = if k < 0.18 { ease(k / 0.18) } else if k > 0.8 { 1.0 - ease((k - 0.8) / 0.2) } else { 1.0 };
+                let spin = ((k - 0.18) / 0.62).clamp(0.0, 1.0); // линейно: катится, а не мелькает
+                body_rot = Quat::from_rotation_x(0.45 * tuck + spin * std::f32::consts::TAU);
+                let c = Vec3::new(0.0, 0.46, 0.05); // центр сжатого кома
+                body_off = c - body_rot * c - Vec3::Y * 0.12 * tuck;
+                torso_off = Vec3::new(0.0, -0.1, 0.03) * tuck;
+                torso_rot = Quat::from_rotation_x(0.55 * tuck);
+                head_off = Vec3::new(0.0, -0.2, 0.07) * tuck;
+                head_rot = Quat::from_rotation_x(0.35 * tuck);
+                leg_off = Vec3::new(0.0, 0.12, 0.08) * tuck;
+                leg_l = Quat::from_rotation_x(-1.45 * tuck);
+                leg_r = Quat::from_rotation_x(-1.25 * tuck);
+                hand_l_off = Vec3::new(-0.08, -0.1, 0.16) * tuck;
+                hand_r_off = Vec3::new(0.08, -0.1, 0.16) * tuck;
+                hand_r_rot = Quat::from_rotation_x(-1.3 * tuck);
             } else {
                 // рывок как в Trove: присед → низкий прыжок-выпад вперёд → приземление;
                 // голова остаётся сверху и смотрит вперёд
@@ -713,10 +721,10 @@ fn animate(
         t.translation = body_off;
         t.rotation = body_rot;
     }
-    set(&mut parts, Some(rig.torso), Vec3::ZERO, torso_rot);
-    set(&mut parts, rig.head, Vec3::ZERO, head_rot);
-    set(&mut parts, rig.leg_l, Vec3::ZERO, leg_l);
-    set(&mut parts, rig.leg_r, Vec3::ZERO, leg_r);
+    set(&mut parts, Some(rig.torso), torso_off, torso_rot);
+    set(&mut parts, rig.head, head_off, head_rot);
+    set(&mut parts, rig.leg_l, leg_off, leg_l);
+    set(&mut parts, rig.leg_r, leg_off, leg_r);
     set(&mut parts, rig.hand_l, hand_l_off, Quat::IDENTITY);
     if let Some(e) = rig.hand_r {
         if let Ok((part, mut t)) = parts.get_mut(e) {
