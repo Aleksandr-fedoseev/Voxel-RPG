@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 import characters  # noqa: E402
+import enemies as E  # noqa: E402
 import hero as H  # noqa: E402
 import starter_assets as SA  # noqa: E402
 import troll as T  # noqa: E402
@@ -119,11 +120,31 @@ def char_model(ch, scale, hip_z):
     return {"scale": scale, "parts": parts}
 
 
+def enemy_v3_model(spec):
+    groups = {k: mirror(v) for k, v in spec["parts"].items()}
+    hip, top, z0, hz, c = spec["hip"], spec["top"], spec["z0"], spec["hz"], spec["c"]
+    parts = []
+    for leg in ("leg_l", "leg_r"):
+        cx, cy = center_xy(groups[leg])
+        parts.append(part(leg, "root", (cx, cy, hip), groups[leg]))
+    parts.append(part("torso", "root", (0.5, 0.0, hip), groups["torso"]))
+    parts.append(part("head", "torso", (0.5, 0.0, z0), groups["head"]))
+    hand_piv = {}
+    for hnd in ("hand_l", "hand_r"):
+        cx, cy = center_xy(groups[hnd])
+        hand_piv[hnd] = (cx, cy, hz + 2)
+        parts.append(part(hnd, "torso", hand_piv[hnd], groups[hnd]))
+    parts.append(part("weapon", "hand_r", hand_piv["hand_r"], groups["weapon"]))
+    return {"scale": H.HS, "parts": parts,
+            "shoulder_r": [-(c + 1) + 0.5, 0.0, top - 1], "top": top + 10}
+
+
 def goblin_model():
-    ch = characters.goblin()
-    t = ch.parts["torso"]
-    hip = min(z for (_, _, z) in t.v)
-    return char_model(ch, 0.07, hip)
+    return enemy_v3_model(E.goblin_spec())
+
+
+def skeleton_model():
+    return enemy_v3_model(E.skeleton_spec())
 
 
 def troll_model():
@@ -220,7 +241,7 @@ def arena():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    data = {"hero": hero_model(), "goblin": goblin_model(), "troll": troll_model()}
+    data = {"hero": hero_model(), "goblin": goblin_model(), "skeleton": skeleton_model(), "troll": troll_model()}
     for name, m in data.items():
         with open(os.path.join(OUT, name + ".json"), "w") as f:
             json.dump(m, f, separators=(",", ":"))
