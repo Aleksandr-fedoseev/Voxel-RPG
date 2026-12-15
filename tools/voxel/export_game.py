@@ -143,6 +143,10 @@ def goblin_model():
     return enemy_v3_model(E.goblin_spec())
 
 
+def goblin_brute_model():
+    return enemy_v3_model(E.goblin_brute_spec())
+
+
 def skeleton_model():
     return enemy_v3_model(E.skeleton_spec())
 
@@ -288,7 +292,8 @@ def arena():
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    data = {"hero": hero_model(), "goblin": goblin_model(), "skeleton": skeleton_model(), "troll": troll_model()}
+    data = {"hero": hero_model(), "goblin": goblin_model(), "goblin_brute": goblin_brute_model(),
+            "skeleton": skeleton_model(), "troll": troll_model()}
     for name, m in data.items():
         with open(os.path.join(OUT, name + ".json"), "w") as f:
             json.dump(m, f, separators=(",", ":"))
