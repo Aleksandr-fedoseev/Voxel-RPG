@@ -1091,6 +1091,17 @@ const TWO_PIVOT: Vec3 = Vec3::new(-0.04, 0.38, 0.08);
 const GUARD_POS: Vec3 = Vec3::new(-0.06, 0.26, 0.3);
 const GUARD_DIR: Vec3 = Vec3::new(0.18, 0.85, 0.5);
 const GRIP_SPAN: f32 = 0.17;
+/// Стойка с двумя мечами (как в Veloren/Cube World): обе кисти перед грудью, клинки смотрят
+/// вперёд-вверх и чуть врозь; левая — зеркально и чуть ниже.
+const DUAL_POS: Vec3 = Vec3::new(-0.4, 0.36, 0.22);
+const DUAL_DIR: Vec3 = Vec3::new(-0.22, 0.75, 0.62);
+
+fn dual_guard(left: bool) -> (Vec3, Quat) {
+    let pos = if left { mir(DUAL_POS, true) - Vec3::new(0.0, 0.04, 0.03) } else { DUAL_POS };
+    let dir = if left { mir(Vec3::new(-0.22, 0.62, 0.75), true) } else { DUAL_DIR };
+    (pos, blade_rot(dir.normalize()))
+}
+
 /// Куда тянется правая кисть, доставая оружие из-за спины (над правым плечом).
 const REACH_BACK: Vec3 = Vec3::new(-0.2, 0.74, -0.1);
 
@@ -1182,6 +1193,17 @@ fn animate(
         hand_r_abs = Some(GUARD_POS + bob);
         hand_r_rot = Quat::from_rotation_x(0.2 * s) * guard_rot();
     }
+    // два меча в руках: обе кисти в стойке, при беге лишь покачиваются, а не машут
+    let dual = w.grip == "dual" && p.armed;
+    if dual {
+        let bob = Vec3::new(0.0, 0.025 * sw.abs() * s + breathe, -0.03 * s);
+        let (pr, rr) = dual_guard(false);
+        let (pl, rl) = dual_guard(true);
+        hand_r_abs = Some(pr + bob);
+        hand_r_rot = Quat::from_rotation_x(0.15 * s) * rr;
+        hand_l_abs = Some(pl + bob);
+        hand_l_rot = Quat::from_rotation_x(0.15 * s) * rl;
+    }
     if p.state != PState::Normal {
         lift_l = Vec3::ZERO;
         lift_r = Vec3::ZERO;
@@ -1240,23 +1262,43 @@ fn animate(
             if let Some(atk) = w.attacks.get(p.combo) {
                 let left = atk.left;
                 let sh = if two { TWO_PIVOT } else { mir(hero.shoulder, left) };
-                let (rest, rest_rot) = if left { (rest_l, Quat::IDENTITY) } else { (rest_main, rest_main_rot) };
+                let (rest, rest_rot) = if dual {
+                    dual_guard(left)
+                } else if left {
+                    (rest_l, Quat::IDENTITY)
+                } else {
+                    (rest_main, rest_main_rot)
+                };
                 let (pos, rot, tw, ln) = attack_pose(atk, p.t, sh, rest, rest_rot, w.arm_len);
                 // щит в толчке смотрит лицом вперёд, не поворачивается «клинком»
                 let rot = if left && w.grip == "shield" { Quat::IDENTITY } else { rot };
                 if left {
                     hand_l_abs = Some(pos);
                     hand_l_rot = rot;
-                    hand_r_off = Vec3::new(0.06 * tw.abs().min(1.0), 0.04, -0.14);
-                    hand_r_rot = Quat::IDENTITY;
+                    if dual {
+                        // вторая кисть остаётся в стойке, а не уходит назад
+                        let (gp, gr) = dual_guard(false);
+                        hand_r_abs = Some(gp);
+                        hand_r_rot = gr;
+                    } else {
+                        hand_r_abs = None;
+                        hand_r_off = Vec3::new(0.06 * tw.abs().min(1.0), 0.04, -0.14);
+                        hand_r_rot = Quat::IDENTITY;
+                    }
                 } else {
                     hand_r_abs = Some(pos);
                     hand_r_rot = rot;
-                    hand_l_off = if w.grip == "shield" {
-                        Vec3::new(-0.08, 0.06, 0.14)
+                    if dual {
+                        let (gp, gr) = dual_guard(true);
+                        hand_l_abs = Some(gp);
+                        hand_l_rot = gr;
                     } else {
-                        Vec3::new(-0.06 * tw.signum() * tw.abs().min(1.0), 0.04, -0.14)
-                    };
+                        hand_l_off = if w.grip == "shield" {
+                            Vec3::new(-0.08, 0.06, 0.14)
+                        } else {
+                            Vec3::new(-0.06 * tw.signum() * tw.abs().min(1.0), 0.04, -0.14)
+                        };
+                    }
                 }
                 torso_rot = Quat::from_rotation_y(tw) * Quat::from_rotation_x(ln);
                 head_rot = Quat::from_rotation_y(-tw * 0.6);
