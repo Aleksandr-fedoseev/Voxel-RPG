@@ -44,11 +44,11 @@ PRESETS = {
 }
 
 # Пропорции: ширины нечётные, ось симметрии x = 0, модель смотрит в −y.
-RACES = {
-    "human": dict(label="Человек", leg=4, torso=8, waist=9, chest=11, legw=3, ears="human"),
-    "elf": dict(label="Эльф", leg=5, torso=8, waist=7, chest=9, legw=3, ears="elf"),
-    "dwarf": dict(label="Дворф", leg=2, torso=8, waist=11, chest=13, legw=4, ears="human", nose="big"),
-    "orc": dict(label="Орк", leg=4, torso=9, waist=11, chest=13, legw=4, ears="orc", face="orc", sink=1),
+RACES = {  # v6: ноги и торс длиннее (ближе к Veloren), голова ~35% роста вместо ~45%
+    "human": dict(label="Человек", leg=6, torso=10, waist=9, chest=11, legw=3, ears="human"),
+    "elf": dict(label="Эльф", leg=7, torso=10, waist=7, chest=9, legw=3, ears="elf"),
+    "dwarf": dict(label="Дворф", leg=3, torso=9, waist=11, chest=13, legw=4, ears="human", nose="big"),
+    "orc": dict(label="Орк", leg=6, torso=11, waist=11, chest=13, legw=4, ears="orc", face="orc", sink=1),
 }
 SEXES = {"m": "Мужской", "f": "Женский"}
 OUTFITS = {"wanderer": "Странник", "mercenary": "Наёмник", "guard": "Латник"}
@@ -242,14 +242,17 @@ def head(R):
     m.box(-4, -4, z0, 4, 3, zt, "skin", 0, 0.08, bevel=2,
           shf=lambda x, y, z: -1 if z <= z0 + 1 else 0)
     f = -4
-    # глаза: белок снаружи, радужка к переносице, бровь над глазом
+    # глаза 2×2 (как в Cube World): белок снаружи, радужка к переносице — сверху светлее
+    # (блик), снизу темнее; бровь над глазом
     for s in (-1, 1):
-        m.set(s * 3, f, ez, "white", 0)
-        m.set(s * 2, f, ez, "eye", 0)
-        m.set(s * 2, f, ez - 1, "skin", -1)                   # тень под глазом
-        m.box(min(s * 2, s * 3), f, ez + 1, max(s * 2, s * 3), f, ez + 1, "hair", -1)
+        m.box(s * 3, f, ez, s * 3, f, ez + 1, "white", 0)
+        m.set(s * 2, f, ez + 1, "eye", 1)
+        m.set(s * 2, f, ez, "eye", -3)
         if R["sex"] == "f":
-            m.set(s * 3, f, ez + 1, "dark", 1)
+            m.set(s * 2, f, ez + 2, "hair", -1)
+            m.set(s * 3, f, ez + 2, "dark", 1)                # ресницы
+        else:
+            m.box(min(s * 2, s * 3), f, ez + 2, max(s * 2, s * 3), f, ez + 2, "hair", -1)
     # носа нет (как в Cube World/Trove), кроме дворфа — нос «картошкой»
     if R.get("nose") == "big":
         m.box(-1, f - 1, ez - 2, 1, f - 1, ez - 1, "skin", 0)
@@ -274,7 +277,7 @@ def head(R):
             m.set(s * 6, 0, ez + 1, "skin", 0)
             m.set(s * 7, 0, ez + 2, "skin", -1)
     if R.get("face") == "orc":
-        m.box(-3, f - 1, ez + 1, 3, f - 1, ez + 1, "skin", -1)      # надбровная дуга
+        m.box(-3, f - 1, ez + 2, 3, f - 1, ez + 2, "skin", -1)      # надбровная дуга
         m.box(-3, f - 1, z0, 3, f - 1, z0 + 1, "skin", 0, 0, bevel=1)  # выдвинутая челюсть
         m.box(-1, f - 1, z0 + 1, 1, f - 1, z0 + 1, "skin", -3)
         for s in (-1, 1):

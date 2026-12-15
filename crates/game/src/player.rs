@@ -80,6 +80,22 @@ pub struct Player {
     pub tag: u32,
     /// После парирования следующий удар — гарантированный крит.
     pub riposte: bool,
+    /// Оружие в руках (иначе — за спиной).
+    pub armed: bool,
+    /// Секунд без боя (для автоматического «убрать за спину»).
+    pub calm: f32,
+    /// >0 — идёт движение «достать/убрать» (0…SWAP_TIME); в середине оружие переходит в руку/за спину.
+    pub swap: f32,
+}
+
+/// Длительность движения «достать/убрать оружие», с.
+const SWAP_TIME: f32 = 0.42;
+
+/// Достать оружие сразу (удар или приём из положения «за спиной»).
+fn draw_now(p: &mut Player) {
+    p.armed = true;
+    p.swap = 0.0;
+    p.calm = 0.0;
 }
 
 impl Player {
@@ -303,6 +319,9 @@ fn setup(
                 sp_dir: Vec3::Z,
                 tag: 1,
                 riposte: false,
+                armed: false,
+                calm: 0.0,
+                swap: 0.0,
             },
         ))
         .id();
@@ -625,6 +644,10 @@ fn control(
     if keys.pressed(KeyCode::KeyA) {
         input -= right;
     }
+    // VOXEL_AUTORUN=1 — для кадров самопроверки герой бежит вперёд от камеры
+    if std::env::var("VOXEL_AUTORUN").is_ok() {
+        input = fwd;
+    }
     let input = input.normalize_or_zero();
     p.dodge_cd -= dt;
     p.since_attack += dt;
@@ -643,6 +666,26 @@ fn control(
             }
         }
     }
+    // оружие за спиной (как в Cube World): X — достать/убрать, удар и приём достают сразу,
+    // без боя герой сам убирает оружие через sheathe_after секунд
+    p.calm = if p.state == PState::Normal { p.calm + dt } else { 0.0 };
+    if p.swap > 0.0 {
+        let before = p.swap;
+        p.swap += dt;
+        if before < SWAP_TIME * 0.5 && p.swap >= SWAP_TIME * 0.5 {
+            p.armed = !p.armed;
+        }
+        if p.swap >= SWAP_TIME {
+            p.swap = 0.0;
+        }
+    }
+    let toggle = captured && keys.just_pressed(KeyCode::KeyX);
+    let auto_sheathe = p.armed && p.calm > tuning.sheathe_after && auto.is_none() && auto_sp.is_none();
+    if (toggle || auto_sheathe) && p.swap == 0.0 && p.state == PState::Normal {
+        p.swap = 1e-4;
+        p.calm = 0.0;
+    }
+
     let w = p.weapon(&tuning).clone();
     let sp = &w.special;
     if p.state != PState::Special {
@@ -704,6 +747,7 @@ fn control(
             if sp.kind != "block" {
                 p.mana -= sp.cost; // блок платит за каждый принятый удар
             }
+            draw_now(&mut p);
             p.state = PState::Special;
             p.t = 0.0;
             p.sp_phase = 0;
@@ -936,7 +980,7 @@ fn control(
 
     let hspeed = Vec2::new(p.vel.x, p.vel.z).length();
     p.speed01 = (hspeed / tuning.move_speed).min(1.2);
-    p.phase += hspeed * dt * 2.1;
+    p.phase += hspeed * dt * 1.8; // шаг под длинные ноги v6
     p.idle_t += dt;
 }
 
@@ -949,6 +993,7 @@ fn steer(p: &mut Player, target: Vec3, k: f32) {
 }
 
 fn start_attack(p: &mut Player, i: usize, a: &Attack, cam_yaw: f32) {
+    draw_now(p);
     p.state = PState::Attack;
     p.t = 0.0;
     p.combo = i;
@@ -961,24 +1006,54 @@ fn start_attack(p: &mut Player, i: usize, a: &Attack, cam_yaw: f32) {
     }
 }
 
-/// Показывает оружие, выбранное у героя, и прячет остальное.
+/// Показывает оружие, выбранное у героя, и прячет остальное; держит его в руках или за спиной.
 fn weapon_visuals(
-    q: Query<&Player>,
+    mut commands: Commands,
+    tuning: Res<Tuning>,
+    q: Query<(&Player, &Rig)>,
     hw: Res<HeroWeapons>,
     mut vis: Query<&mut Visibility>,
-    mut last: Local<Option<usize>>,
+    mut last: Local<Option<(usize, bool)>>,
 ) {
-    let Ok(p) = q.single() else { return };
-    if *last == Some(p.weapon) {
+    let Ok((p, rig)) = q.single() else { return };
+    if *last == Some((p.weapon, p.armed)) {
         return;
     }
-    *last = Some(p.weapon);
-    let ents = hw.r.iter().map(|x| Some(x.0)).enumerate().chain(hw.l.iter().map(|x| x.map(|y| y.0)).enumerate());
-    for (i, e) in ents {
-        if let Some(mut v) = e.and_then(|e| vis.get_mut(e).ok()) {
+    *last = Some((p.weapon, p.armed));
+    let w = p.weapon(&tuning);
+    let place = |commands: &mut Commands, e: Entity, hand: Option<Entity>, back: &[f32]| {
+        if p.armed || back.len() < 7 {
+            if let Some(h) = hand {
+                commands.entity(e).insert((ChildOf(h), Transform::IDENTITY));
+            }
+        } else {
+            commands.entity(e).insert((ChildOf(rig.torso), back_transform(back)));
+        }
+    };
+    for (i, &(e, _)) in hw.r.iter().enumerate() {
+        if let Ok(mut v) = vis.get_mut(e) {
             *v = if i == p.weapon { Visibility::Inherited } else { Visibility::Hidden };
         }
+        if i == p.weapon {
+            place(&mut commands, e, rig.hand_r, &w.back_r);
+        }
     }
+    for (i, l) in hw.l.iter().enumerate() {
+        let Some((e, _)) = *l else { continue };
+        if let Ok(mut v) = vis.get_mut(e) {
+            *v = if i == p.weapon { Visibility::Inherited } else { Visibility::Hidden };
+        }
+        if i == p.weapon {
+            place(&mut commands, e, rig.hand_l, &w.back_l);
+        }
+    }
+}
+
+/// Положение оружия за спиной (в осях торса) из tuning: рукоять, направление клинка, поворот.
+fn back_transform(b: &[f32]) -> Transform {
+    let dir = Vec3::new(b[3], b[4], b[5]).normalize_or(Vec3::Y);
+    Transform::from_xyz(b[0], b[1], b[2])
+        .with_rotation(Quat::from_rotation_arc(Vec3::Y, dir) * Quat::from_rotation_y(b[6].to_radians()))
 }
 
 // ---------------------------------------------------------------- анимация
@@ -1012,10 +1087,12 @@ fn mir(v: Vec3, left: bool) -> Vec3 {
 
 /// Двуручная хватка (как в Veloren/Cube World): опора — перед грудью у центра тела, а не у плеча;
 /// в стойке оружие направлено вверх-вперёд, правая кисть у гарды, левая ниже на рукояти.
-const TWO_PIVOT: Vec3 = Vec3::new(-0.04, 0.24, 0.08);
-const GUARD_POS: Vec3 = Vec3::new(-0.06, 0.12, 0.3);
+const TWO_PIVOT: Vec3 = Vec3::new(-0.04, 0.38, 0.08);
+const GUARD_POS: Vec3 = Vec3::new(-0.06, 0.26, 0.3);
 const GUARD_DIR: Vec3 = Vec3::new(0.18, 0.85, 0.5);
 const GRIP_SPAN: f32 = 0.17;
+/// Куда тянется правая кисть, доставая оружие из-за спины (над правым плечом).
+const REACH_BACK: Vec3 = Vec3::new(-0.2, 0.74, -0.1);
 
 fn guard_rot() -> Quat {
     blade_rot(GUARD_DIR.normalize())
@@ -1068,36 +1145,47 @@ fn animate(
     let rest_l = rest_of(&parts, rig.hand_l);
     let s = p.speed01;
     let sw = p.phase.sin();
+    let cw = p.phase.cos();
     let breathe = (p.idle_t * 2.4).sin() * 0.012;
-
-    // базовая поза: бег, дыхание, полёт
-    let mut body_off = Vec3::Y * ((p.phase.sin().abs()) * 0.07 * s + breathe);
-    let mut body_rot = Quat::IDENTITY;
-    let mut torso_rot = Quat::from_rotation_x(0.16 * s);
     let a = *air;
-    let mut leg = 0.75 * sw * s * (1.0 - a);
+
+    // бег (как в Cube World/Veloren): тело наклонено вперёд и покачивается, плечи скручиваются
+    // навстречу бёдрам, нога, идущая вперёд, подтягивается вверх, кисти машут навстречу ногам
+    // и поднимаются, уходя вперёд; голова смотрит прямо
+    let run = s * (1.0 - a);
+    let mut body_off = Vec3::Y * ((sw.abs() * 0.06 - 0.025) * run + breathe);
+    let mut body_rot = Quat::from_rotation_x(0.1 * run) * Quat::from_rotation_z(0.035 * sw * run);
+    let mut torso_rot = Quat::from_rotation_y(0.12 * sw * run) * Quat::from_rotation_x(0.08 * s);
+    let mut leg = 0.8 * sw * run;
     let mut leg_l = Quat::from_rotation_x(-leg - 0.55 * a);
     let mut leg_r = Quat::from_rotation_x(leg + 0.3 * a);
-    let mut hand_l_off = Vec3::new(0.0, breathe, -0.16 * sw * s);
-    let mut hand_r_off = Vec3::new(0.0, breathe, 0.16 * sw * s);
-    let mut hand_r_rot = Quat::from_rotation_x(0.25 * s);
-    let mut hand_l_rot = Quat::IDENTITY;
+    let mut hand_l_off = Vec3::new(0.0, breathe + 0.07 * run * (-sw).max(0.0), -0.2 * sw * run);
+    let mut hand_r_off = Vec3::new(0.0, breathe + 0.07 * run * sw.max(0.0), 0.2 * sw * run);
+    let mut hand_r_rot = if p.armed { Quat::from_rotation_x(0.25 * s) } else { Quat::from_rotation_x(-0.5 * sw * run) };
+    let mut hand_l_rot = if p.armed { Quat::IDENTITY } else { Quat::from_rotation_x(0.5 * sw * run) };
     let mut hand_r_abs: Option<Vec3> = None;
     let mut hand_l_abs: Option<Vec3> = None;
-    let mut head_rot = Quat::IDENTITY;
+    let mut head_rot = Quat::from_rotation_y(-0.1 * sw * run) * Quat::from_rotation_x(-0.1 * s);
     let mut head_off = Vec3::ZERO;
     let mut torso_off = Vec3::ZERO;
     let mut leg_off = Vec3::ZERO;
-    if w.grip == "shield" {
+    let (mut lift_l, mut lift_r) = (Vec3::Y * 0.06 * run * cw.max(0.0), Vec3::Y * 0.06 * run * (-cw).max(0.0));
+    if w.grip == "shield" && p.armed {
         hand_l_off += Vec3::new(-0.04, 0.05, 0.12); // щит чуть впереди, наготове
     }
-    let two = w.grip == "two";
+    // за спиной двуручное не держат: кисти свободны
+    let two = w.grip == "two" && p.armed;
     // у двуручного «покой» кисти — стойка перед грудью
     let (rest_main, rest_main_rot) = if two { (GUARD_POS, guard_rot()) } else { (rest_r, Quat::IDENTITY) };
     if two {
-        let bob = Vec3::new(0.0, 0.025 * p.phase.sin().abs() * s + breathe, -0.04 * s);
+        let bob = Vec3::new(0.0, 0.025 * sw.abs() * s + breathe, -0.04 * s);
         hand_r_abs = Some(GUARD_POS + bob);
         hand_r_rot = Quat::from_rotation_x(0.2 * s) * guard_rot();
+    }
+    if p.state != PState::Normal {
+        lift_l = Vec3::ZERO;
+        lift_r = Vec3::ZERO;
+        head_rot = Quat::IDENTITY;
     }
 
     match p.state {
@@ -1110,7 +1198,7 @@ fn animate(
                 let tuck = if k < 0.18 { ease(k / 0.18) } else if k > 0.8 { 1.0 - ease((k - 0.8) / 0.2) } else { 1.0 };
                 let spin = ((k - 0.18) / 0.62).clamp(0.0, 1.0); // линейно: катится, а не мелькает
                 body_rot = Quat::from_rotation_x(0.45 * tuck + spin * std::f32::consts::TAU);
-                let c = Vec3::new(0.0, 0.46, 0.05); // центр сжатого кома
+                let c = Vec3::new(0.0, 0.56, 0.05); // центр сжатого кома
                 body_off = c - body_rot * c - Vec3::Y * 0.12 * tuck;
                 torso_off = Vec3::new(0.0, -0.1, 0.03) * tuck;
                 torso_rot = Quat::from_rotation_x(0.55 * tuck);
@@ -1252,6 +1340,21 @@ fn animate(
         PState::Normal => {}
     }
 
+    // достать/убрать оружие: кисть тянется за плечо (к рукояти за спиной) и возвращается;
+    // оружие переходит в руку или за спину в середине движения (control)
+    if p.swap > 0.0 && p.state == PState::Normal {
+        let k = (p.swap / SWAP_TIME * std::f32::consts::PI).sin();
+        let reach = REACH_BACK;
+        hand_r_abs = Some(hand_r_abs.unwrap_or(rest_r + hand_r_off).lerp(reach, k));
+        hand_r_rot = hand_r_rot.slerp(Quat::from_rotation_x(-1.4), k);
+        if w.grip == "dual" || w.grip == "shield" {
+            hand_l_abs = Some((rest_l + hand_l_off).lerp(mir(reach, true), k));
+            hand_l_rot = hand_l_rot.slerp(Quat::from_rotation_x(-1.4), k);
+        }
+        head_rot = Quat::from_rotation_y(0.25 * k) * head_rot;
+        torso_rot = Quat::from_rotation_x(-0.08 * k) * torso_rot;
+    }
+
     if p.hurt > 0.0 {
         let k = (p.hurt / 0.3).clamp(0.0, 1.0);
         torso_rot = Quat::from_rotation_x(-0.5 * k) * torso_rot;
@@ -1270,8 +1373,8 @@ fn animate(
     }
     set(&mut parts, Some(rig.torso), torso_off, torso_rot);
     set(&mut parts, rig.head, head_off, head_rot);
-    set(&mut parts, rig.leg_l, leg_off, leg_l);
-    set(&mut parts, rig.leg_r, leg_off, leg_r);
+    set(&mut parts, rig.leg_l, leg_off + lift_l, leg_l);
+    set(&mut parts, rig.leg_r, leg_off + lift_r, leg_r);
     if let Some(e) = rig.hand_l {
         if let Ok((_, mut t)) = parts.get_mut(e) {
             t.translation = hand_l_abs.unwrap_or(rest_l + hand_l_off);
