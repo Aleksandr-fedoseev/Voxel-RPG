@@ -1,0 +1,29 @@
+{
+  "master": 0.85,
+  "pitch_jitter": 0.08,
+  "volume_jitter": 0.10,
+  "dist_full": 8.0,
+  "dist_max": 38.0,
+  "dist_min_gain": 0.28,
+  "troll_pitch": 0.66,
+  "troll_volume": 1.35,
+  "hurt_ref_damage": 20.0,
+  "sounds": {
+    "swing_1":      { "volume": 0.55, "pitch": 1.04 },
+    "swing_2":      { "volume": 0.58, "pitch": 0.98 },
+    "swing_3":      { "volume": 0.72, "pitch": 0.92 },
+    "hit":          { "volume": 0.78, "pitch": 1.00 },
+    "hit_crit":     { "volume": 0.95, "pitch": 1.00 },
+    "slam":         { "volume": 0.92, "pitch": 1.00 },
+    "kill":         { "volume": 0.85, "pitch": 1.00 },
+    "dodge":        { "volume": 0.52, "pitch": 1.00 },
+    "jump":         { "volume": 0.45, "pitch": 1.00 },
+    "land":         { "volume": 0.48, "pitch": 1.00 },
+    "enemy_windup": { "volume": 0.62, "pitch": 1.00 },
+    "enemy_strike": { "volume": 0.68, "pitch": 1.00 },
+    "hero_hurt":    { "volume": 0.88, "pitch": 1.00 },
+    "evade":        { "volume": 0.75, "pitch": 1.05 },
+    "hero_death":   { "volume": 0.95, "pitch": 1.00 },
+    "spawn":        { "volume": 0.42, "pitch": 1.00 }
+  }
+}
