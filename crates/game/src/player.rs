@@ -17,6 +17,7 @@ pub fn plugin(app: &mut App) {
         .add_message::<HeroDamage>()
         .add_message::<Parried>()
         .init_resource::<HurtFlash>()
+        .init_resource::<InputBlocked>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -126,6 +127,11 @@ struct WeaponsFile {
     scale: f32,
     weapons: std::collections::HashMap<String, WeaponSet>,
 }
+
+/// Интерфейс поверх игры (меню, диалог) забрал ввод: мышь не захватывается, герой не слушает
+/// клавиши. Ставит тот, кто открыл окно (например, menu.rs), и снимает при закрытии.
+#[derive(Resource, Default)]
+pub struct InputBlocked(pub bool);
 
 /// Красная вспышка по краям экрана при уроне (1 → 0), её рисует hud.rs.
 #[derive(Resource, Default)]
@@ -515,9 +521,10 @@ fn mouse_look(
     tuning: Res<Tuning>,
     mut cam: ResMut<CamRig>,
     mut window: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    blocked: Res<InputBlocked>,
 ) {
-    if std::env::var("VOXEL_CAPTURE").is_ok() {
-        return; // кадры самопроверки не должна сбивать живая мышь
+    if std::env::var("VOXEL_CAPTURE").is_ok() || blocked.0 {
+        return; // кадры самопроверки не должна сбивать живая мышь; меню забрало ввод
     }
     let Ok(mut cursor) = window.single_mut() else { return };
     if keys.just_pressed(KeyCode::Escape) {
@@ -573,12 +580,13 @@ fn control(
     fx: Res<FxAssets>,
     rigs: Query<&Rig, With<Player>>,
     mut vis: Query<&mut Visibility>,
+    blocked: Res<InputBlocked>,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
         return;
     }
-    let captured = window.single().map(|c| !c.visible).unwrap_or(true);
+    let captured = window.single().map(|c| !c.visible).unwrap_or(true) && !blocked.0;
     let Ok((mut p, mut tr)) = q.single_mut() else { return };
     if p.dead > 0.0 {
         // мёртв: ждём возрождения в центре арены
