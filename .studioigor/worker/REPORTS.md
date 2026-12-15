@@ -45,3 +45,13 @@
 - **Файлы:** `crates/game/src/menu.rs`, `crates/game/src/main.rs`, `assets/game/game.json`, `tools/sfx/make_sfx.py`, `assets/sfx/ui_click.wav`.
 - **Проверка:** `cargo build` без ошибок и предупреждений; все 5 кадров просмотрены глазами.
 - **Замечание менеджеру:** в `player.rs` можно при желании умножить `tuning.cam_sens` на `settings.mouse_sens` из `crate::menu::Settings` (чужой файл не правил). Перехожу к W8 (предметы мира для мест).
+
+## W8. Предметы мира для мест (`5cfab29`)
+- **Сделано:** создан `tools/voxel/props.py` → `assets/game/props.json` (scale 0.1 м, z=0, центр основания (0,0), стиль Cube World без шума, 38 моделей в 4 группах).
+  - **Деревня (16):** `fence_1` (1.2м/348), `fence_2` (1.1м/310), `gate` (2.7м/1394), `well` (2.7м/1774), `cart` (1.2м/994), `barrel` (0.9м/317), `crate_1` (0.8м/512), `crate_2` (1.0м/1000), `sack` (0.8м/186), `bench` (0.5м/175), `table` (0.8м/282), `lantern_post` (2.9м/389), `signpost` (2.4м/284), `market_stall` (2.6м/3448), `anvil` (1.1м/411), `firewood_pile` (1.0м/828).
+  - **Лагерь (8):** `tent_1` (1.8м/1061), `tent_2` (2.2м/1966), `campfire_big` (1.2м/480), `palisade` (2.6м/1501), `watchtower` (5.7м/4694), `banner_1..3` (3.1м/236, красный/синий/зелёный).
+  - **Руины (9):** `ruin_wall_1..3` (1.8–2.3м/1800–2812), `ruin_arch` (3.2м/2065), `ruin_pillar_1` (3.4м/1946), `ruin_pillar_2` (2.0м/968), `statue_broken` (2.6м/2576), `altar` (1.6м/2356), `stairs_stone` (1.7м/3750).
+  - **Логово (5):** `bones_1` (0.6м/142), `bones_2` (0.9м/128), `nest` (0.8м/1146), `spikes` (1.5м/319), `cage` (2.1м/920).
+- **Файлы:** `tools/voxel/props.py`, `assets/game/props.json`.
+- **Проверка:** `python3 tools/voxel/props.py`, превью Blender `.studioigor/captures/lookdev/props_v1.png` (4 группы + герой в центре для масштаба).
+- **Что осталось:** перехожу к W5 (герой v6 и видимая экипировка).
