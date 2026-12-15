@@ -201,6 +201,16 @@ def make_spawn(rng: np.random.Generator) -> np.ndarray:
     return finalize(pop + puff, 0.003, 0.018)
 
 
+def make_ui_click(rng: np.random.Generator) -> np.ndarray:
+    """Короткий тёплый клик кнопки в «готичном» стиле (дерево + лёгкий звон)."""
+    t = t_grid(0.075)
+    body = chirp(t, 520.0, 220.0, 0.7) * env_ad(t, 0.0015, 0.018) * 0.75
+    ping = np.sin(2.0 * math.pi * 1480.0 * t) * env_ad(t, 0.001, 0.014) * 0.28
+    tap = svf_sweep(rng.standard_normal(len(t)), np.full(len(t), 1800.0), 1.6, "bp")
+    tap *= env_ad(t, 0.001, 0.009) * 0.35
+    return finalize(body + ping + tap, 0.001, 0.010, peak=0.72)
+
+
 def write_wav(path: pathlib.Path, sig: np.ndarray) -> tuple[float, float, int, int, int]:
     pcm = np.clip(np.round(sig * 32767.0), -32767, 32767).astype(np.int16)
     pcm[0] = 0
@@ -236,6 +246,7 @@ def main() -> None:
         "evade": make_evade(rng),
         "hero_death": make_clatter(rng, 0.56, count=12, low=True),
         "spawn": make_spawn(rng),
+        "ui_click": make_ui_click(rng),
     }
     print(f"{'file':<18} {'dur(s)':>7} {'peak':>7} {'s[0]':>6} {'s[-1]':>6} {'edge8':>7}")
     for name, sig in bank.items():
