@@ -1,7 +1,7 @@
 # studioigor — Voxel RPG
 
 PROJECT: Voxel RPG
-PHASE: 0 — Start
+PHASE: 1 — Idea
 UPDATED: 2026-12-15 01:53
 
 ## Now
