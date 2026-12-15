@@ -1,0 +1,53 @@
+{
+  "title": "",
+  "text": "",
+  "palette": [],
+  "tags": [],
+  "items": [
+    {
+      "file": "url-86fa57e0.png",
+      "url": "https://static.wikitide.net/velorenwiki/thumb/3/32/Veloren_Goblin_Ruffian.png/290px-Veloren_Goblin_Ruffian.png",
+      "page": "https://wiki.veloren.net/wiki/Goblin_Ruffian",
+      "title": "Goblin Ruffian",
+      "credit": "Veloren",
+      "license": "GPL-3.0 assets, moodboard only",
+      "api": "url",
+      "query": "",
+      "generated": false,
+      "note": "Goblin Ruffian",
+      "w": 290,
+      "h": 291,
+      "sha1": "86fa57e0eb536c48fce0461a4f983d120ed28c2a"
+    },
+    {
+      "file": "url-23cd9607.png",
+      "url": "https://wiki.veloren.net/wiki/Special:FilePath/Veloren_Goblin_Chucker.png",
+      "page": "https://wiki.veloren.net/wiki/Goblin_Chucker",
+      "title": "Goblin Chucker",
+      "credit": "Veloren",
+      "license": "moodboard only",
+      "api": "url",
+      "query": "",
+      "generated": false,
+      "note": "Goblin Chucker",
+      "w": 1086,
+      "h": 1088,
+      "sha1": "23cd9607bbdda62bba3389a8d49d960e6c85ddbb"
+    },
+    {
+      "file": "url-71fa9f45.png",
+      "url": "https://wiki.veloren.net/wiki/Special:FilePath/Veloren_Goblin_Thug.png",
+      "page": "https://wiki.veloren.net/wiki/Goblin_Thug",
+      "title": "Goblin Thug",
+      "credit": "Veloren",
+      "license": "moodboard only",
+      "api": "url",
+      "query": "",
+      "generated": false,
+      "note": "Goblin Thug",
+      "w": 864,
+      "h": 843,
+      "sha1": "71fa9f45b94cd4f8dabae44ffab00d80f0258833"
+    }
+  ]
+}
