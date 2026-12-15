@@ -22,7 +22,8 @@ TEST: cargo build
 BUILD: cargo build --release
 CAPTURE: VOXEL_AUTOATTACK=1 VOXEL_CAPTURE=$PWD/.studioigor/captures/gym/cap.png VOXEL_CAPTURE_AT=2.6,2.7 cargo run -q
 EDITOR: python3 tools/voxel/export_game.py  # пересобрать модели → assets/game (оружие: tools/voxel/weapons.py)
-MAP: cargo run --release -p voxel --example map -- assets/game/world.json /tmp/map.ppm 1600 2  # карта мира сверху, 1 px = 1 м
+MAP: cargo run --release -p voxel --example map -- assets/game/world.json /tmp/map.ppm 2100 2 0 -590  # карта острова сверху, 1 px = 1 м (размер, шаг, центр x z)
+PLAN: python3 tools/world/plan.py  # набросок карты-плана → assets/world/plan_*.png (дальше править руками)
 CAPTURE-ENV: VOXEL_START="x,z" (старт), VOXEL_ORBIT=<рад> (камера сбоку), VOXEL_PITCH, VOXEL_DIST, VOXEL_WEAPON=0..3, VOXEL_AUTOSPECIAL=1, VOXEL_TONEMAP; мир подгружается ~3 с — кадры не раньше 4 с
 
 ## Pitfalls

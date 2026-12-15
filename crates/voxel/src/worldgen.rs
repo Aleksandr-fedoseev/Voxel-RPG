@@ -2,6 +2,8 @@
 //! расстановка природы. Всё — чистые функции координат и сида: любой чанк можно построить
 //! в любом потоке, в любом порядке, и он совпадёт с соседями.
 
+use std::path::Path;
+
 use serde::Deserialize;
 
 use crate::noise::{fbm2, hash2, value2};
@@ -39,6 +41,25 @@ pub struct BiomeCfg {
     /// Доля «гребней» в рельефе (0 — холмы, 1 — острые хребты гор).
     #[serde(default)]
     pub ridge: f32,
+    /// Цвет биома на карте-плане.
+    #[serde(default)]
+    pub plan_color: Option<String>,
+}
+
+/// Карта-план: картинки биомов и крупного рельефа (1 пиксель = meters_per_px).
+#[derive(Deserialize, Clone)]
+pub struct PlanCfg {
+    /// Пути от папки assets.
+    pub biome: String,
+    pub height: String,
+    pub meters_per_px: f32,
+    /// Пиксель, в котором мировая точка (0, 0).
+    pub origin_px: [f32; 2],
+    /// Яркость 0 и 255 → высота в блоках.
+    pub height_min: f32,
+    pub height_max: f32,
+    /// Ширина плавного перехода между биомами, пиксели.
+    pub blend_px: i32,
 }
 
 /// Ручное место: ровная площадка (поляна, позже — деревня, вход в данж).
@@ -55,6 +76,9 @@ pub struct PlaceCfg {
 #[derive(Deserialize, Clone)]
 pub struct WorldCfg {
     pub seed: u32,
+    /// Карта-план; без неё мир бесконечный и целиком из шума.
+    #[serde(default)]
+    pub plan: Option<PlanCfg>,
     /// Размер блока, м.
     pub block: f32,
     /// Радиус подгрузки в чанках.
@@ -97,8 +121,109 @@ pub struct Prop {
     pub radius: f32,
 }
 
+/// Загруженная карта-план: высота (блоки) и размытые веса биомов по пикселям.
+struct Plan {
+    n: usize,
+    height: Vec<f32>,
+    weights: Vec<f32>,
+    nb: usize,
+}
+
+impl Plan {
+    fn load(cfg: &PlanCfg, biomes: &[BiomeCfg], base: &Path) -> Result<Self, String> {
+        let (bw, bh, brgb) = read_png(&base.join(&cfg.biome))?;
+        let (hw, hh, hgray) = read_png(&base.join(&cfg.height))?;
+        if (bw, bh) != (hw, hh) || bw != bh {
+            return Err("карты биомов и высот должны быть квадратными и одного размера".into());
+        }
+        let n = bw;
+        let cols: Vec<[f32; 3]> = biomes.iter().map(|b| hex(b.plan_color.as_deref().unwrap_or("#000000"))).collect();
+        let nb = biomes.len();
+        // каждому пикселю — ближайший по цвету биом, затем размытие весов (плавные границы)
+        let mut w = vec![0.0f32; n * n * nb];
+        for i in 0..n * n {
+            let p = [brgb[i][0] as f32, brgb[i][1] as f32, brgb[i][2] as f32];
+            let best = (0..nb)
+                .min_by(|a, b| dist2(cols[*a], p).total_cmp(&dist2(cols[*b], p)))
+                .unwrap_or(0);
+            w[i * nb + best] = 1.0;
+        }
+        let r = cfg.blend_px.max(0) as isize;
+        for pass in 0..2 {
+            let mut out = vec![0.0f32; w.len()];
+            for y in 0..n as isize {
+                for x in 0..n as isize {
+                    let mut acc = vec![0.0f32; nb];
+                    let mut cnt = 0.0;
+                    for d in -r..=r {
+                        let (sx, sy) = if pass == 0 { (x + d, y) } else { (x, y + d) };
+                        if sx < 0 || sy < 0 || sx >= n as isize || sy >= n as isize {
+                            continue;
+                        }
+                        let j = (sy as usize * n + sx as usize) * nb;
+                        for k in 0..nb {
+                            acc[k] += w[j + k];
+                        }
+                        cnt += 1.0;
+                    }
+                    let j = (y as usize * n + x as usize) * nb;
+                    for k in 0..nb {
+                        out[j + k] = acc[k] / cnt;
+                    }
+                }
+            }
+            w = out;
+        }
+        let height = hgray
+            .iter()
+            .map(|c| cfg.height_min + c[0] as f32 / 255.0 * (cfg.height_max - cfg.height_min))
+            .collect();
+        Ok(Self { n, height, weights: w, nb })
+    }
+
+    /// Билинейная выборка (координаты в пикселях); за краем — край карты.
+    fn sample<const K: usize>(&self, px: f32, py: f32, f: impl Fn(usize) -> [f32; K]) -> [f32; K] {
+        let m = (self.n - 1) as f32;
+        let (x, y) = (px.clamp(0.0, m), py.clamp(0.0, m));
+        let (x0, y0) = (x.floor() as usize, y.floor() as usize);
+        let (x1, y1) = ((x0 + 1).min(self.n - 1), (y0 + 1).min(self.n - 1));
+        let (tx, ty) = (x - x0 as f32, y - y0 as f32);
+        let (a, b, c, d) = (f(y0 * self.n + x0), f(y0 * self.n + x1), f(y1 * self.n + x0), f(y1 * self.n + x1));
+        let mut out = [0.0f32; K];
+        for k in 0..K {
+            let top = a[k] + (b[k] - a[k]) * tx;
+            let bot = c[k] + (d[k] - c[k]) * tx;
+            out[k] = top + (bot - top) * ty;
+        }
+        out
+    }
+}
+
+fn dist2(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
+}
+
+/// PNG → (ширина, высота, пиксели RGB).
+fn read_png(path: &Path) -> Result<(usize, usize, Vec<[u8; 3]>), String> {
+    let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut dec = png::Decoder::new(f);
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut r = dec.read_info().map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut buf = vec![0; r.output_buffer_size()];
+    let info = r.next_frame(&mut buf).map_err(|e| format!("{}: {e}", path.display()))?;
+    let ch = info.color_type.samples();
+    let px = buf[..info.buffer_size()]
+        .chunks_exact(ch)
+        .map(|c| if ch >= 3 { [c[0], c[1], c[2]] } else { [c[0], c[0], c[0]] })
+        .collect();
+    Ok((info.width as usize, info.height as usize, px))
+}
+
 pub struct Generator {
     pub cfg: WorldCfg,
+    plan: Option<Plan>,
+    /// Высота площадки каждого ручного места (блоки).
+    place_h: Vec<f32>,
     grass: Vec<[[f32; 3]; 4]>,
     soil: [[f32; 3]; 2],
     stone: [[f32; 3]; 2],
@@ -125,17 +250,42 @@ fn smooth(t: f32) -> f32 {
 }
 
 impl Generator {
-    pub fn new(cfg: WorldCfg) -> Self {
+    /// `base` — папка assets (от неё пути карты-плана).
+    pub fn new(cfg: WorldCfg, base: &Path) -> Self {
+        let plan = cfg.plan.as_ref().map(|p| Plan::load(p, &cfg.biomes, base).unwrap_or_else(|e| panic!("карта-план: {e}")));
         let grass = cfg.biomes.iter().map(|b| b.grass.each_ref().map(|c| hex(c))).collect();
         let soil = cfg.soil.each_ref().map(|c| hex(c));
         let stone = cfg.stone.each_ref().map(|c| hex(c));
         let path = hex(&cfg.path);
         let (sand, snow, water) = (hex(&cfg.sand), hex(&cfg.snow), hex(&cfg.water));
-        Self { cfg, grass, soil, stone, path, sand, snow, water }
+        let mut g = Self { cfg, plan, place_h: Vec::new(), grass, soil, stone, path, sand, snow, water };
+        let bs = g.cfg.block;
+        g.place_h = g.cfg.places.iter().map(|p| g.raw_height((p.x / bs) as i32, (p.z / bs) as i32)).collect();
+        g
+    }
+
+    /// Мировой блок → пиксель карты-плана.
+    fn plan_px(&self, bx: i32, bz: i32) -> Option<(&Plan, f32, f32)> {
+        let p = self.plan.as_ref()?;
+        let c = self.cfg.plan.as_ref()?;
+        let k = self.cfg.block / c.meters_per_px;
+        Some((p, (bx as f32 + 0.5) * k + c.origin_px[0] - 0.5, (bz as f32 + 0.5) * k + c.origin_px[1] - 0.5))
     }
 
     /// Веса биомов в столбце (сумма = 1): мягкий выбор ближайшего по «температуре × влажности».
     pub fn biome_weights(&self, bx: i32, bz: i32) -> Vec<f32> {
+        if let Some((p, x, y)) = self.plan_px(bx, bz) {
+            let nb = p.nb;
+            let mut out = vec![0.0f32; nb];
+            // билинейно по 4 пикселям (биомов не больше 8)
+            let w = p.sample::<8>(x, y, |i| {
+                let mut a = [0.0f32; 8];
+                a[..nb.min(8)].copy_from_slice(&p.weights[i * nb..i * nb + nb.min(8)]);
+                a
+            });
+            out.copy_from_slice(&w[..nb]);
+            return out;
+        }
         let s = self.cfg.seed;
         let k = 1.0 / self.cfg.biome_scale;
         let t = fbm2(bx as f32 * k, bz as f32 * k, s ^ 0x7e3, 3);
@@ -163,25 +313,34 @@ impl Generator {
         (0..w.len()).max_by(|a, b| w[*a].total_cmp(&w[*b])).unwrap_or(0)
     }
 
-    /// Насколько столбец внутри ручного места (1 — центр площадки, 0 — снаружи).
-    fn place_mask(&self, bx: i32, bz: i32) -> (f32, f32) {
+    /// Насколько столбец внутри ручного места: (1 — площадка, 0 — снаружи; доля радиуса; номер места).
+    fn place_at(&self, bx: i32, bz: i32) -> (f32, f32, usize) {
         let (x, z) = ((bx as f32 + 0.5) * self.cfg.block, (bz as f32 + 0.5) * self.cfg.block);
-        let mut best = (0.0f32, 0.0f32);
-        for p in &self.cfg.places {
+        let mut best = (0.0f32, 0.0f32, 0usize);
+        for (i, p) in self.cfg.places.iter().enumerate() {
             let d = ((x - p.x).powi(2) + (z - p.z).powi(2)).sqrt();
             let k = 1.0 - smooth((d - p.radius) / p.blend.max(0.01));
             if k > best.0 {
-                best = (k, d / p.radius.max(0.01));
+                best = (k, d / p.radius.max(0.01), i);
             }
         }
         best
+    }
+
+    fn place_mask(&self, bx: i32, bz: i32) -> (f32, f32) {
+        let (k, d, _) = self.place_at(bx, bz);
+        (k, d)
     }
 
     /// Рельеф без ручных мест, блоки (дробное).
     fn raw_height(&self, bx: i32, bz: i32) -> f32 {
         let s = self.cfg.seed;
         let w = self.biome_weights(bx, bz);
-        let mut h = self.cfg.base_height;
+        let planned = self.plan_px(bx, bz).map(|(p, x, y)| p.sample::<1>(x, y, |i| [p.height[i]])[0]);
+        let mut h = planned.unwrap_or(self.cfg.base_height);
+        // в море и у берега детали гаснут: дно ровное, береговая линия — как на карте
+        let sea = self.cfg.sea_level as f32;
+        let detail = planned.map(|ph| smooth((ph - sea) / 5.0)).unwrap_or(1.0);
         for (b, wi) in self.cfg.biomes.iter().zip(&w) {
             if *wi < 0.01 {
                 continue;
@@ -191,7 +350,10 @@ impl Generator {
             // гребни: 1 − |2n − 1| даёт острые хребты вместо круглых холмов
             let r = 1.0 - (2.0 * fbm2(bx as f32 * k * 0.7, bz as f32 * k * 0.7, s ^ 0x3b7, 4) - 1.0).abs();
             let n = n + (r * r - n) * b.ridge;
-            h += (n - 0.35) * b.amp * wi;
+            h += (n - 0.35) * b.amp * wi * detail;
+        }
+        if planned.is_some() {
+            return h; // озёра и реки нарисованы на карте-плане
         }
         // низины с озёрами: редкие пятна крупного шума продавливают рельеф ниже уровня воды
         let l = fbm2(bx as f32 / self.cfg.lake_scale, bz as f32 / self.cfg.lake_scale, s ^ 0x55, 3);
@@ -201,8 +363,11 @@ impl Generator {
     /// Высота верхнего блока столбца (целая, в блоках).
     pub fn height(&self, bx: i32, bz: i32) -> i32 {
         let raw = self.raw_height(bx, bz);
-        let (k, _) = self.place_mask(bx, bz);
-        let flat = self.cfg.base_height;
+        let (k, _, i) = self.place_at(bx, bz);
+        if k <= 0.0 {
+            return raw.round() as i32;
+        }
+        let flat = self.place_h.get(i).copied().unwrap_or(self.cfg.base_height);
         (raw + (flat - raw) * k).round() as i32
     }
 

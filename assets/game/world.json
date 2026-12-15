@@ -1,7 +1,7 @@
 {
   "seed": 1337,
   "block": 0.5,
-  "view_chunks": 7,
+  "view_chunks": 8,
   "base_height": 10,
   "biome_scale": 340,
   "biome_sharpness": 42,
@@ -10,7 +10,7 @@
       "name": "луг",
       "temp": 0.62,
       "moist": 0.42,
-      "amp": 6,
+      "amp": 3,
       "scale": 70,
       "grass": [
         "#4a9a2e",
@@ -23,13 +23,14 @@
       "bushes": 0.35,
       "tree_kinds": [
         "oak"
-      ]
+      ],
+      "plan_color": "#8fd14f"
     },
     {
       "name": "лес",
       "temp": 0.42,
       "moist": 0.66,
-      "amp": 9,
+      "amp": 5,
       "scale": 55,
       "grass": [
         "#2c7228",
@@ -44,13 +45,14 @@
         "pine",
         "pine",
         "oak"
-      ]
+      ],
+      "plan_color": "#2e7d32"
     },
     {
       "name": "холмы",
       "temp": 0.36,
       "moist": 0.3,
-      "amp": 26,
+      "amp": 12,
       "scale": 95,
       "grass": [
         "#58953a",
@@ -64,13 +66,14 @@
       "tree_kinds": [
         "pine"
       ],
-      "ridge": 0.3
+      "ridge": 0.3,
+      "plan_color": "#c0ca33"
     },
     {
       "name": "горы",
       "temp": 0.22,
       "moist": 0.5,
-      "amp": 75,
+      "amp": 24,
       "scale": 110,
       "ridge": 0.85,
       "grass": [
@@ -84,7 +87,8 @@
       "bushes": 0.1,
       "tree_kinds": [
         "pine"
-      ]
+      ],
+      "plan_color": "#8d6e63"
     }
   ],
   "places": [
@@ -112,9 +116,21 @@
   "snow": "#f2f5fa",
   "water": "#3f8fd6",
   "sea_level": 7,
-  "snow_line": 44,
+  "snow_line": 62,
   "cliff": 3,
   "lake_scale": 160,
   "lake_threshold": 0.68,
-  "lake_depth": 9
+  "lake_depth": 9,
+  "plan": {
+    "biome": "world/plan_biome.png",
+    "height": "world/plan_height.png",
+    "meters_per_px": 4.0,
+    "origin_px": [
+      256,
+      404
+    ],
+    "height_min": 0,
+    "height_max": 90,
+    "blend_px": 5
+  }
 }

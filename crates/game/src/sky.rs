@@ -1,5 +1,5 @@
-//! Небо и даль: градиентный купол (глубокий синий в зените → дымка у горизонта), дальняя
-//! земля за краем арены, тающая в тумане, и медленно плывущие облака из крупных вокселей.
+//! Небо и даль: градиентный купол (глубокий синий в зените → дымка у горизонта), море до
+//! горизонта за подгруженными чанками, медленно плывущие облака из крупных вокселей.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::light::NotShadowCaster;
@@ -12,14 +12,19 @@ use crate::model::build_mesh;
 pub const HORIZON: Color = Color::srgb(0.70, 0.84, 0.96);
 const ZENITH: [f32; 3] = [0.16, 0.42, 0.86];
 const HAZE: [f32; 3] = [0.70, 0.84, 0.96];
-const FAR_GROUND: Color = Color::srgb(0.33, 0.55, 0.24);
+/// Море за пределами подгруженного мира (ниже морского дна, тает в дымке).
+const FAR_SEA: Color = Color::srgb(0.2, 0.5, 0.78);
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, setup).add_systems(Update, drift);
+    app.add_systems(Startup, setup).add_systems(PostUpdate, (drift, follow));
 }
 
 #[derive(Component)]
 struct Clouds;
+
+/// Небо, облака и море-горизонт едут за камерой по горизонтали: мир большой, а они «на бесконечности».
+#[derive(Component)]
+struct FollowCam;
 
 fn srgb_to_lin(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
@@ -50,17 +55,19 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         })),
         Transform::IDENTITY,
         NotShadowCaster,
+        FollowCam,
     ));
-    // дальняя земля: тонет в тумане, чтобы за холмами арены не было пустоты
+    // море до горизонта: остров окружён водой, дальше подгруженных чанков — эта плоскость
     commands.spawn((
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(900.0, 900.0))),
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(5000.0, 5000.0))),
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: FAR_GROUND,
+            base_color: FAR_SEA,
             perceptual_roughness: 1.0,
             ..default()
         })),
-        Transform::from_xyz(0.0, 0.9, 0.0),
+        Transform::from_xyz(0.0, 0.45, 0.0),
         NotShadowCaster,
+        FollowCam,
     ));
     // облака: несколько сплюснутых сфер из вокселей по 2 м, верх белый, низ голубовато-серый
     let mut vox: Vec<i32> = Vec::new();
@@ -110,11 +117,20 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         Transform::IDENTITY,
         NotShadowCaster,
         Clouds,
+        FollowCam,
     ));
 }
 
 fn drift(time: Res<Time>, mut q: Query<&mut Transform, With<Clouds>>) {
     for mut t in &mut q {
         t.rotate_y(time.delta_secs() * 0.004);
+    }
+}
+
+fn follow(cam: Query<&Transform, (With<Camera3d>, Without<FollowCam>)>, mut q: Query<&mut Transform, With<FollowCam>>) {
+    let Ok(c) = cam.single() else { return };
+    for mut t in &mut q {
+        t.translation.x = c.translation.x;
+        t.translation.z = c.translation.z;
     }
 }

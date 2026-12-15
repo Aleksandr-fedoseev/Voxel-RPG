@@ -109,7 +109,7 @@ const IN_FLIGHT: usize = 6;
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     let cfg: WorldCfg = load_json("world.json");
     let view = cfg.view_chunks;
-    let wgen = Arc::new(Generator::new(cfg));
+    let wgen = Arc::new(Generator::new(cfg, std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets"))));
     let mat = vox_material(&mut materials);
     let water = materials.add(StandardMaterial {
         base_color: Color::srgba(1.0, 1.0, 1.0, 0.72),

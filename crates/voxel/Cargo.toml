@@ -6,6 +6,7 @@ edition = "2024"
 # Воксельное ядро мира: генерация, чанки, меши. Не зависит от движка (Bevy только рисует результат).
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+png = "0.17"
 
 [dev-dependencies]
 serde_json = "1"

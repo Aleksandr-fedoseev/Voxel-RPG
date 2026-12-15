@@ -8,13 +8,17 @@ fn main() {
     let out = &a[2];
     let size_m: f32 = a.get(3).and_then(|v| v.parse().ok()).unwrap_or(1200.0);
     let step: i32 = a.get(4).and_then(|v| v.parse().ok()).unwrap_or(2);
-    let g = Generator::new(cfg);
+    // центр карты в мировых метрах (по умолчанию — 0, 0)
+    let cx: f32 = a.get(5).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let cz: f32 = a.get(6).and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let base = std::path::Path::new(&a[1]).parent().and_then(|p| p.parent()).unwrap_or(std::path::Path::new("."));
+    let g = Generator::new(cfg, base);
     let n = (size_m / g.cfg.block) as i32 / step;
     let half = n * step / 2;
     let mut img = vec![0u8; (n * n * 3) as usize];
     for j in 0..n {
         for i in 0..n {
-            let (bx, bz) = (i * step - half, j * step - half);
+            let (bx, bz) = (i * step - half + (cx / g.cfg.block) as i32, j * step - half + (cz / g.cfg.block) as i32);
             let h = g.height(bx, bz);
             let top = g.block(bx, h, bz, h, g.slope(bx, bz, h));
             let c = if h < g.cfg.sea_level { g.water.map(|v| v as u8) } else { g.color(top, bx, h, bz, h) };
@@ -27,8 +31,9 @@ fn main() {
             }
         }
     }
-    for pr in g.props(-half, -half, half, half) {
-        let (i, j) = ((pr.pos[0] / g.cfg.block) as i32 + half, (pr.pos[2] / g.cfg.block) as i32 + half);
+    let (ox, oz) = ((cx / g.cfg.block) as i32, (cz / g.cfg.block) as i32);
+    for pr in g.props(ox - half, oz - half, ox + half, oz + half) {
+        let (i, j) = ((pr.pos[0] / g.cfg.block) as i32 + half - ox, (pr.pos[2] / g.cfg.block) as i32 + half - oz);
         let (i, j) = (i / step, j / step);
         if i < 0 || j < 0 || i >= n || j >= n {
             continue;
