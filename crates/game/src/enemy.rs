@@ -9,7 +9,7 @@ use crate::events::GameEvent;
 use crate::fx::{damage_number, shockwave, sparks, spawn_cube, world_label, FxAssets, HitStop, Trauma};
 use crate::hud::Combo;
 use crate::model::{load_json, spawn_parts, vox_material, ModelAsset, ModelData, Part};
-use crate::player::{HeroDamage, Player, Rig, Strike};
+use crate::player::{HeroDamage, Parried, Player, Rig, Strike};
 use crate::tuning::{EnemyAttack, TrollMove, TrollMoves, Tuning};
 
 pub fn plugin(app: &mut App) {
@@ -17,7 +17,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (ai, attack, troll_attack, telegraphs, combat, animate, flash, respawn, hp_bars)
+            (ai, attack, troll_attack, telegraphs, combat, parried, stun_fx, animate, flash, respawn, hp_bars)
                 .chain()
                 .after(crate::player::PlayerSet),
         );
@@ -89,8 +89,10 @@ pub struct Enemy {
     pub mv: Move,
     pub move_cd: [f32; 4],
     pub spin_hit_cd: f32,
-    /// Оглушён после вертушки (качается), с.
+    /// Оглушён (тролль — после вертушки; любой — от булавы, толчка щитом, парирования), с.
     pub dizzy: f32,
+    /// Метка последнего рывка героя, который задел врага (урон от одного рывка — один раз).
+    pub hit_tag: u32,
     /// Открыт для урона (×vuln_mult), с.
     pub vuln: f32,
     pub leap_from: Vec3,
@@ -224,6 +226,7 @@ fn spawn_enemy(
             move_cd: if std::env::var("VOXEL_TROLLTEST").is_ok() { [0.0; 4] } else { [0.0, 0.0, 2.0, 4.0] },
             spin_hit_cd: 0.0,
             dizzy: 0.0,
+            hit_tag: 0,
             vuln: 0.0,
             leap_from: pos,
             leap_to: pos,
@@ -324,7 +327,7 @@ fn attack(
     mut events: MessageWriter<GameEvent>,
     mut damage: MessageWriter<HeroDamage>,
     player: Query<(&Transform, &Player), Without<Enemy>>,
-    mut q: Query<(&mut Enemy, &Transform)>,
+    mut q: Query<(Entity, &mut Enemy, &Transform)>,
 ) {
     let dt = time.delta_secs();
     let Ok((pt, pl)) = player.single() else { return };
@@ -332,14 +335,15 @@ fn attack(
     let hero = pt.translation;
     let mut attackers = q
         .iter()
-        .filter(|(en, _)| en.kind == Kind::Goblin && matches!(en.atk, Atk::Windup | Atk::Strike))
+        .filter(|(_, en, _)| en.kind == Kind::Goblin && matches!(en.atk, Atk::Windup | Atk::Strike))
         .count();
     let cfg = tuning.goblin_attack.clone();
-    for (mut en, t) in &mut q {
+    for (e, mut en, t) in &mut q {
         if en.kind != Kind::Goblin {
             continue;
         }
         en.atk_cd -= dt;
+        en.dizzy -= dt;
         let to = hero - t.translation;
         let flat = Vec3::new(to.x, 0.0, to.z);
         let dist = flat.length();
@@ -350,6 +354,7 @@ fn attack(
                     && attackers < tuning.goblin_max_attackers
                     && en.atk_cd <= 0.0
                     && en.stagger <= 0.0
+                    && en.dizzy <= 0.0
                     && en.on_ground
                     && dist <= cfg.range
                 {
@@ -364,7 +369,7 @@ fn attack(
             Atk::Windup => {
                 en.atk_t += dt;
                 // гоблина можно сбить с замаха ударом — награда за напор
-                if hero_dead || en.stagger > 0.0 {
+                if hero_dead || en.stagger > 0.0 || en.dizzy > 0.0 {
                     en.atk = Atk::Idle;
                     en.atk_cd = if hero_dead { 2.0 } else { cfg.cooldown * 0.6 };
                     continue;
@@ -394,6 +399,7 @@ fn attack(
                             knockback: cfg.knockback,
                             lift: cfg.lift,
                             jumpable: false,
+                            source: Some(e),
                         });
                     }
                 }
@@ -490,13 +496,14 @@ fn spawn_tel(
         .id()
 }
 
-fn hit_hero(damage: &mut MessageWriter<HeroDamage>, cfg: &TrollMove, dir: Vec3, jumpable: bool) {
+fn hit_hero(damage: &mut MessageWriter<HeroDamage>, cfg: &TrollMove, dir: Vec3, jumpable: bool, source: Entity) {
     damage.write(HeroDamage {
         amount: cfg.damage * (0.9 + fastrand::f32() * 0.2),
         dir,
         knockback: cfg.knockback,
         lift: cfg.lift,
         jumpable,
+        source: Some(source),
     });
 }
 
@@ -661,7 +668,7 @@ fn troll_attack(
                             clear_telegraph(&mut commands, &mut en);
                             let d = Vec2::new(hero.x - c.x, hero.z - c.z);
                             if !hero_dead && d.length() <= cfg.radius + 0.3 {
-                                hit_hero(&mut damage, &cfg, Vec3::new(d.x, 0.0, d.y).normalize_or(en.atk_dir), false);
+                                hit_hero(&mut damage, &cfg, Vec3::new(d.x, 0.0, d.y).normalize_or(en.atk_dir), false, e);
                             }
                         }
                     }
@@ -672,7 +679,7 @@ fn troll_attack(
                             let inside = dist <= cfg.radius + 0.4 && (dist < 1.2 || dir_to.dot(en.atk_dir) >= half.cos());
                             if !hero_dead && inside {
                                 let side = Vec3::new(en.atk_dir.z, 0.0, -en.atk_dir.x);
-                                hit_hero(&mut damage, &cfg, (dir_to + side * 0.6).normalize_or(dir_to), true);
+                                hit_hero(&mut damage, &cfg, (dir_to + side * 0.6).normalize_or(dir_to), true, e);
                             }
                             let near = (1.25 - dist / 14.0).clamp(0.25, 1.0);
                             trauma.0 = (trauma.0 + cfg.shake * near).min(1.0);
@@ -701,7 +708,7 @@ fn troll_attack(
                         let facing = side.dot(dir_to).abs();
                         if !hero_dead && en.spin_hit_cd <= 0.0 && dist <= cfg.radius + 0.3 && facing > 0.85 {
                             en.spin_hit_cd = 0.35;
-                            hit_hero(&mut damage, &cfg, dir_to, false);
+                            hit_hero(&mut damage, &cfg, dir_to, false, e);
                             events.write(GameEvent::EnemyStrike { kind: en.kind, pos: t.translation });
                             trauma.0 = (trauma.0 + cfg.shake).min(1.0);
                         }
@@ -735,7 +742,7 @@ fn troll_attack(
                             clear_telegraph(&mut commands, &mut en);
                             let dd = Vec2::new(hero.x - c.x, hero.z - c.z);
                             if !hero_dead && dd.length() <= cfg.radius + 0.3 {
-                                hit_hero(&mut damage, &cfg, Vec3::new(dd.x, 0.0, dd.y).normalize_or(en.atk_dir), false);
+                                hit_hero(&mut damage, &cfg, Vec3::new(dd.x, 0.0, dd.y).normalize_or(en.atk_dir), false, e);
                             }
                         }
                     }
@@ -830,10 +837,10 @@ fn combat(
     mut events: MessageWriter<GameEvent>,
 ) {
     for s in strikes.read() {
-        let a = &tuning.attacks[s.attack];
+        let a = &s.attack;
         let slam = a.slam_radius > 0.0;
-        let center = if slam { s.origin + s.forward * 1.2 } else { s.origin };
-        if slam {
+        let center = s.center;
+        if s.ground_fx {
             let g = Vec3::new(center.x, arena.ground(center.x, center.z), center.z);
             shockwave(&mut commands, &fx, &mut materials, g, a.slam_radius);
             events.write(GameEvent::Slam { pos: g });
@@ -859,6 +866,12 @@ fn combat(
             if dist > reach {
                 continue;
             }
+            if s.tag != 0 {
+                if en.hit_tag == s.tag {
+                    continue;
+                }
+                en.hit_tag = s.tag;
+            }
             let dir = if dist > 1e-3 { flat / dist } else { s.forward };
             if !slam && dist > 0.6 {
                 let cos = dir.dot(s.forward);
@@ -867,7 +880,7 @@ fn combat(
                 }
             }
             hits += 1;
-            let crit = fastrand::f32() < tuning.crit_chance;
+            let crit = s.crit || fastrand::f32() < s.crit_chance;
             let vuln = if en.vuln > 0.0 { tuning.troll_moves.vuln_mult } else { 1.0 };
             let dmg = a.damage * (if crit { tuning.crit_mult } else { 1.0 }) * vuln * (0.9 + fastrand::f32() * 0.2);
             en.hp -= dmg;
@@ -879,6 +892,9 @@ fn combat(
                 en.on_ground = false;
             }
             en.stagger = if en.kind == Kind::Troll { 0.15 } else { 0.45 };
+            if a.stun > 0.0 {
+                stun(&mut commands, &fx, &mut en, t, a.stun);
+            }
             en.flash = 0.12;
             en.last_hit_dir = dir;
             let hit_at = t.translation + Vec3::Y * en.height * 0.55 - dir * en.radius * 0.6;
@@ -909,6 +925,76 @@ fn combat(
             }
         }
         let _ = hits;
+    }
+}
+
+/// Оглушение: гоблин стоит и качается; тролль — только между приёмами и вдвое короче
+/// (он босс), зато открыт для урона.
+fn stun(commands: &mut Commands, fx: &FxAssets, en: &mut Enemy, t: &Transform, time: f32) {
+    let fresh = en.dizzy <= 0.0;
+    match en.kind {
+        Kind::Goblin => {
+            en.dizzy = en.dizzy.max(time);
+            en.atk = if en.atk == Atk::Strike { Atk::Strike } else { Atk::Idle };
+        }
+        Kind::Troll => {
+            if !matches!(en.atk, Atk::Idle | Atk::Recover) {
+                return;
+            }
+            en.dizzy = en.dizzy.max(time * 0.5);
+            en.vuln = en.vuln.max(time * 0.5);
+        }
+    }
+    if fresh {
+        world_label(commands, fx, t.translation + Vec3::Y * (en.height + 0.5), "Оглушён", Color::srgb(1.0, 0.95, 0.5));
+    }
+}
+
+/// Парирование щитом: ударивший враг оглушён.
+fn parried(
+    mut commands: Commands,
+    fx: Res<FxAssets>,
+    mut msgs: MessageReader<Parried>,
+    mut q: Query<(&mut Enemy, &Transform)>,
+) {
+    for m in msgs.read() {
+        let Ok((mut en, t)) = q.get_mut(m.target) else { continue };
+        if en.kind == Kind::Goblin {
+            en.atk = Atk::Idle;
+            en.atk_cd = 1.0;
+            en.stagger = en.stagger.max(0.3);
+            stun(&mut commands, &fx, &mut en, t, m.stun);
+        } else {
+            // тролля посреди приёма не остановить, но после парирования он открыт
+            en.vuln = en.vuln.max(m.stun);
+            world_label(&mut commands, &fx, t.translation + Vec3::Y * (en.height + 0.5), "Открыт!", Color::srgb(1.0, 0.6, 0.15));
+        }
+    }
+}
+
+/// «Звёздочки» над головой оглушённых (у тролля в восстановлении их рисует troll_attack).
+fn stun_fx(
+    mut commands: Commands,
+    time: Res<Time>,
+    fx: Res<FxAssets>,
+    q: Query<(&Enemy, &Transform)>,
+    mut every: Local<f32>,
+) {
+    *every -= time.delta_secs();
+    if *every > 0.0 {
+        return;
+    }
+    *every = 0.09;
+    let now = time.elapsed_secs();
+    for (en, t) in &q {
+        let show = en.dizzy > 0.0 && (en.kind == Kind::Goblin || en.atk == Atk::Idle);
+        if !show {
+            continue;
+        }
+        let a = now * 8.0 + en.phase;
+        let r = en.radius * 0.8 + 0.15;
+        let p = t.translation + Vec3::new(a.cos() * r, en.height + 0.25, a.sin() * r);
+        spawn_cube(&mut commands, &fx, fx.spark.clone(), p, Vec3::Y * 0.3, 0.08, 0.4, false);
     }
 }
 
@@ -1228,7 +1314,9 @@ fn animate(
         let sw = en.phase.sin();
         let troll = en.kind == Kind::Troll;
         let amp = if troll { 0.35 } else { 0.8 };
-        let st = en.stagger.max(0.0);
+        let st = en.stagger.clamp(0.0, 0.45);
+        // оглушённый гоблин качается из стороны в сторону
+        let wob = if !troll && en.dizzy > 0.0 { (now * 7.0 + en.phase).sin() * 0.22 } else { 0.0 };
         let side_r = rig
             .hand_r
             .and_then(|e| parts.get(e).ok())
@@ -1265,7 +1353,7 @@ fn animate(
         set(
             Some(rig.body),
             Vec3::Y * bob,
-            Quat::from_rotation_x(lean - st * 0.9) * Quat::from_rotation_z(sw * 0.05 * s),
+            Quat::from_rotation_x(lean - st * 0.9) * Quat::from_rotation_z(sw * 0.05 * s + wob),
         );
         if pose.is_some() {
             // стойка: ноги врозь
@@ -1286,7 +1374,7 @@ fn animate(
                 set(rig.hand_r, Vec3::new(0.0, st * 0.3, hs * sw * s), Quat::IDENTITY);
             }
         }
-        set(rig.head, Vec3::ZERO, Quat::from_rotation_x(-st * 0.6));
+        set(rig.head, Vec3::ZERO, Quat::from_rotation_x(-st * 0.6) * Quat::from_rotation_z(wob * 1.4));
     }
 }
 

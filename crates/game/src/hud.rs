@@ -1,16 +1,18 @@
 //! Интерфейс тренировочной арены: подсказка по управлению, счётчик комбо,
-//! здоровье героя (с «призрачной» полосой) и красная вспышка по краям экрана при уроне.
+//! здоровье героя (с «призрачной» полосой), мана, текущее оружие и красная вспышка по краям
+//! экрана при уроне.
 
 use bevy::prelude::*;
 use bevy::ui::{ColorStop, RadialGradient, RadialGradientShape, UiPosition};
 
 use crate::fx::FxAssets;
 use crate::player::{HurtFlash, Player};
+use crate::tuning::Tuning;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Combo>()
         .add_systems(Startup, setup)
-        .add_systems(Update, (combo_text, hp_bar, vignette));
+        .add_systems(Update, (combo_text, hp_bar, mana_bar, vignette));
 }
 
 #[derive(Component)]
@@ -25,6 +27,12 @@ struct HpGhost {
 
 #[derive(Component)]
 struct HpText;
+
+#[derive(Component)]
+struct ManaFill;
+
+#[derive(Component)]
+struct WeaponText;
 
 #[derive(Component)]
 struct Vignette;
@@ -125,10 +133,57 @@ fn setup(mut commands: Commands, fx: Res<FxAssets>) {
                 ));
             });
         });
+    // мана — тонкая полоска под здоровьем; над ними — текущее оружие и его приём
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(12.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn((
+                Node {
+                    width: Val::Px(360.0),
+                    height: Val::Px(11.0),
+                    padding: UiRect::all(Val::Px(2.0)),
+                    border: UiRect::all(Val::Px(1.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.05, 0.05, 0.08, 0.85)),
+                BorderColor::all(Color::srgb(0.35, 0.4, 0.55)),
+            ))
+            .with_children(|frame| {
+                frame.spawn((
+                    Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
+                    BackgroundColor(Color::srgb(0.25, 0.5, 1.0)),
+                    ManaFill,
+                ));
+            });
+        });
+    commands
+        .spawn(Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(56.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn((
+                Text::new(""),
+                TextFont { font: fx.font_bold.clone().into(), font_size: FontSize::Px(17.0), ..default() },
+                TextColor(Color::srgb(1.0, 0.92, 0.75)),
+                TextShadow { offset: Vec2::new(1.0, 2.0), color: Color::srgba(0.0, 0.0, 0.0, 0.8) },
+                WeaponText,
+            ));
+        });
     commands.spawn((
         Text::new(
             "WASD — бег · Пробел — прыжок · Shift — кувырок\n\
-             ЛКМ — серия из трёх ударов (третий — прыжок с ударом о землю)\n\
+             ЛКМ — серия ударов · ПКМ — приём оружия (тратит ману)\n\
+             1 булава · 2 двуручный меч · 3 два меча · 4 меч и щит\n\
              Колесо — камера · Esc — отпустить мышь · R — вернуть врагов · F5 — перечитать tuning.json",
         ),
         TextFont { font: fx.font.clone().into(), font_size: FontSize::Px(16.0), ..default() },
@@ -202,6 +257,25 @@ fn hp_bar(
     }
     if let Ok(mut t) = text.single_mut() {
         t.0 = format!("{} / {}", p.hp.ceil() as i32, p.max_hp as i32);
+    }
+}
+
+fn mana_bar(
+    tuning: Res<Tuning>,
+    player: Query<&Player>,
+    mut fill: Query<&mut Node, With<ManaFill>>,
+    mut text: Query<&mut Text, With<WeaponText>>,
+) {
+    let Ok(p) = player.single() else { return };
+    let w = p.weapon(&tuning);
+    if let Ok(mut n) = fill.single_mut() {
+        n.width = Val::Percent((p.mana / p.max_mana).clamp(0.0, 1.0) * 100.0);
+    }
+    if let Ok(mut t) = text.single_mut() {
+        let s = format!("[{}] {} · ПКМ — {} ({} маны)", p.weapon + 1, w.name, w.special.name, w.special.cost as i32);
+        if t.0 != s {
+            t.0 = s;
+        }
     }
 }
 

@@ -1,24 +1,26 @@
-//! Герой: движение относительно камеры, прыжок, кувырок, серия из трёх ударов
-//! с процедурной анимацией частей модели и шлейфом клинка.
+//! Герой: движение относительно камеры, прыжок, кувырок, оружие (серия ударов на ЛКМ,
+//! особый приём за ману на ПКМ, смена на 1…4) с процедурной анимацией частей и шлейфом клинка.
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use serde::Deserialize;
 
 use crate::arena::Arena;
 use crate::events::GameEvent;
 use crate::fx::{hurt_number, sparks, spawn_cube, world_label, FxAssets, SlowMo, Trail, Trauma};
-use crate::model::{load_json, spawn_parts, v2b, vox_material, ModelAsset, ModelData, Part};
-use crate::tuning::Tuning;
+use crate::model::{build_mesh, load_json, spawn_parts, v2b, vox_material, ModelAsset, ModelData, Part};
+use crate::tuning::{Attack, Special, Tuning, Weapon};
 
 pub fn plugin(app: &mut App) {
     app.add_message::<Strike>()
         .add_message::<HeroDamage>()
+        .add_message::<Parried>()
         .init_resource::<HurtFlash>()
         .add_systems(Startup, setup)
         .add_systems(
             Update,
-            (mouse_look, take_damage, control, animate, camera_follow).chain().in_set(PlayerSet),
+            (mouse_look, take_damage, control, weapon_visuals, animate, camera_follow).chain().in_set(PlayerSet),
         )
         .add_systems(
             PostUpdate,
@@ -34,6 +36,8 @@ pub enum PState {
     Normal,
     Dodge,
     Attack,
+    /// Особый приём оружия (ПКМ).
+    Special,
 }
 
 #[derive(Component)]
@@ -61,6 +65,26 @@ pub struct Player {
     pub since_hurt: f32,
     /// >0 — герой мёртв, отсчёт до возрождения (с).
     pub dead: f32,
+    /// Индекс в tuning.weapons.
+    pub weapon: usize,
+    pub mana: f32,
+    pub max_mana: f32,
+    /// Фаза приёма: 0 — заряд/действие, 1 — удар после заряда.
+    pub sp_phase: u8,
+    /// Заряд 0…1 (заряженный удар).
+    pub charge: f32,
+    pub sp_tick: f32,
+    pub sp_dir: Vec3,
+    /// Метка рывка: каждый враг получает урон от одного рывка один раз.
+    pub tag: u32,
+    /// После парирования следующий удар — гарантированный крит.
+    pub riposte: bool,
+}
+
+impl Player {
+    pub fn weapon<'a>(&self, tuning: &'a Tuning) -> &'a Weapon {
+        &tuning.weapons[self.weapon.min(tuning.weapons.len() - 1)]
+    }
 }
 
 /// Удар врага по герою (пишет enemy.rs, применяет take_damage).
@@ -72,6 +96,35 @@ pub struct HeroDamage {
     pub lift: f32,
     /// Низкий удар (размах тролля): если герой в прыжке выше полуметра — промах.
     pub jumpable: bool,
+    /// Кто ударил — его оглушит парирование.
+    pub source: Option<Entity>,
+}
+
+/// Герой парировал удар щитом: враг оглушён (читает enemy.rs).
+#[derive(Message, Clone)]
+pub struct Parried {
+    pub target: Entity,
+    pub stun: f32,
+}
+
+/// Меши оружия в руках героя: по одному набору на оружие из tuning.weapons, видим текущий.
+#[derive(Resource)]
+pub struct HeroWeapons {
+    /// (сущность, длина вдоль +Y) — правая и левая рука.
+    pub r: Vec<(Entity, f32)>,
+    pub l: Vec<Option<(Entity, f32)>>,
+}
+
+#[derive(Deserialize)]
+struct WeaponSet {
+    r: Vec<i32>,
+    l: Vec<i32>,
+}
+
+#[derive(Deserialize)]
+struct WeaponsFile {
+    scale: f32,
+    weapons: std::collections::HashMap<String, WeaponSet>,
 }
 
 /// Красная вспышка по краям экрана при уроне (1 → 0), её рисует hud.rs.
@@ -140,13 +193,60 @@ pub struct AutoDodge {
     pub t: f32,
 }
 
-/// Удар героя: момент попадания текущей атаки.
+/// Автоприём на ПКМ для кадров самопроверки (VOXEL_AUTOSPECIAL): жмёт и держит.
+#[derive(Resource)]
+pub struct AutoSpecial {
+    pub every: f32,
+    pub t: f32,
+    pub hold: f32,
+    pub hold_time: f32,
+}
+
+/// Удар героя: момент попадания атаки или приёма.
 #[derive(Message, Clone)]
 pub struct Strike {
-    pub origin: Vec3,
+    /// Центр зоны поражения.
+    pub center: Vec3,
     pub forward: Vec3,
-    pub attack: usize,
+    pub attack: Attack,
+    pub crit_chance: f32,
+    /// Гарантированный крит (ответ после парирования).
+    pub crit: bool,
+    /// 0 — без ограничений; иначе враг получает урон от ударов с этой меткой один раз.
+    pub tag: u32,
+    /// Удар о землю: ударная волна и пыль.
+    pub ground_fx: bool,
 }
+
+/// Удар приёмом: круг радиуса `radius` вокруг центра.
+fn sp_attack(sp: &Special, damage: f32, radius: f32, stun: f32, shake: f32) -> Attack {
+    Attack {
+        name: sp.name.clone(),
+        windup: 0.0,
+        swing: 0.0,
+        recover: 0.0,
+        hit_at: 0.0,
+        damage,
+        range: radius,
+        arc_deg: 360.0,
+        knockback: sp.knockback,
+        lift: sp.lift,
+        hitstop: sp.hitstop,
+        shake,
+        lunge: 0.0,
+        hop: 0.0,
+        slam_radius: radius,
+        dirs: [[0.0; 3]; 3],
+        twist: [0.0; 2],
+        lean: [0.0; 2],
+        left: false,
+        stun,
+    }
+}
+
+const SLAM_RISE: f32 = 0.16;
+const SLAM_HIT: f32 = 0.24;
+const SLAM_END: f32 = 0.62;
 
 fn setup(
     mut commands: Commands,
@@ -185,6 +285,19 @@ fn setup(
                 hurt: 0.0,
                 since_hurt: 99.0,
                 dead: 0.0,
+                weapon: std::env::var("VOXEL_WEAPON")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(tuning.start_weapon)
+                    .min(tuning.weapons.len() - 1),
+                mana: tuning.hero_mana,
+                max_mana: tuning.hero_mana,
+                sp_phase: 0,
+                charge: 0.0,
+                sp_tick: 0.0,
+                sp_dir: Vec3::Z,
+                tag: 1,
+                riposte: false,
             },
         ))
         .id();
@@ -198,9 +311,33 @@ fn setup(
         .id();
     let ents = spawn_parts(&mut commands, &asset, mat.clone(), body);
     commands.insert_resource(HeroCubes(
-        asset.parts.iter().zip(&ents).map(|(p, e)| (*e, p.cubes.clone())).collect(),
+        asset.parts.iter().zip(&ents).filter(|(p, _)| p.name != "weapon").map(|(p, e)| (*e, p.cubes.clone())).collect(),
     ));
     let rig = Rig::from_parts(body, &asset, &ents);
+    // меч из hero.json не нужен: оружие — отдельные меши из weapons.json
+    if let Some(w) = rig.weapon {
+        commands.entity(w).insert(Visibility::Hidden);
+    }
+    let wf: WeaponsFile = load_json("weapons.json");
+    let reach_of = |v: &[i32]| v.chunks_exact(6).map(|c| (c[2] + 1) as f32).fold(0.0, f32::max) * wf.scale;
+    let mut hw = HeroWeapons { r: Vec::new(), l: Vec::new() };
+    for w in &tuning.weapons {
+        let set = wf.weapons.get(&w.id).unwrap_or_else(|| panic!("weapons.json: нет оружия {}", w.id));
+        let mut spawn = |vox: &[i32], hand: Entity| {
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(build_mesh(vox, Vec3::ZERO, wf.scale))),
+                    MeshMaterial3d(mat.clone()),
+                    Transform::IDENTITY,
+                    Visibility::Hidden,
+                    ChildOf(hand),
+                ))
+                .id()
+        };
+        hw.r.push((spawn(&set.r, rig.hand_r.expect("hand_r")), reach_of(&set.r)));
+        hw.l.push(if set.l.is_empty() { None } else { Some((spawn(&set.l, rig.hand_l.expect("hand_l")), reach_of(&set.l))) });
+    }
+    commands.insert_resource(hw);
     commands.entity(player).insert(rig);
 
     let torso = asset.data.parts.iter().find(|p| p.name == "torso").unwrap();
@@ -210,6 +347,9 @@ fn setup(
     commands.insert_resource(HeroInfo { shoulder, reach, mat });
     if std::env::var("VOXEL_AUTODODGE").is_ok() {
         commands.insert_resource(AutoDodge { every: 0.55, t: 2.0 });
+    }
+    if std::env::var("VOXEL_AUTOSPECIAL").is_ok() {
+        commands.insert_resource(AutoSpecial { every: 2.4, t: 1.0, hold: 0.0, hold_time: 0.8 });
     }
     let cam_yaw = std::env::var("VOXEL_CAMYAW").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
     commands.insert_resource(CamRig { yaw: cam_yaw, pitch: 0.42, dist: tuning.cam_distance, focus: start });
@@ -235,16 +375,17 @@ fn take_damage(
     mut q: Query<(&mut Player, &Transform, &Rig)>,
     mut fx: ResMut<FxAssets>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut trauma: ResMut<Trauma>,
-    mut slow: ResMut<SlowMo>,
-    mut flash: ResMut<HurtFlash>,
+    (mut trauma, mut slow, mut flash): (ResMut<Trauma>, ResMut<SlowMo>, ResMut<HurtFlash>),
     mut events: MessageWriter<GameEvent>,
+    mut parried: MessageWriter<Parried>,
     gts: Query<&GlobalTransform>,
     mut vis: Query<&mut Visibility>,
     arena: Res<Arena>,
 ) {
     let dt = time.delta_secs();
     let Ok((mut p, tr, rig)) = q.single_mut() else { return };
+    let sp = p.weapon(&tuning).special.clone();
+    let special = p.state == PState::Special;
     let airborne = tr.translation.y - arena.ground_smooth(tr.translation.x, tr.translation.z, 0.15) > 0.55;
     p.invuln -= dt;
     p.hurt -= dt;
@@ -257,7 +398,7 @@ fn take_damage(
         if p.dead > 0.0 {
             continue;
         }
-        if p.state == PState::Dodge || (m.jumpable && airborne) {
+        if p.state == PState::Dodge || (special && sp.kind == "pierce") || (m.jumpable && airborne) {
             // кувырок = неуязвимость; награда — замедление времени
             if !evaded {
                 evaded = true;
@@ -272,18 +413,58 @@ fn take_damage(
         if p.invuln > 0.0 {
             continue;
         }
-        p.hp -= m.amount;
-        p.vel += m.dir * m.knockback + Vec3::Y * m.lift;
-        p.on_ground = false;
-        p.invuln = tuning.hurt_iframes;
-        p.hurt = 0.3;
+        let (mut amount, mut kb, mut lift) = (m.amount, m.knockback, m.lift);
+        let mut blocked = false;
+        // блок щитом: держит удары спереди; в первые мгновения блока — парирование
+        let front = flat_forward(p.yaw);
+        if p.state == PState::Special && sp.kind == "block" && (-m.dir).dot(front) > 0.3 {
+            let at = tr.translation + Vec3::Y * 1.0 + front * 0.5;
+            if p.t <= sp.parry {
+                if let Some(src) = m.source {
+                    parried.write(Parried { target: src, stun: sp.stun });
+                }
+                p.riposte = true;
+                p.invuln = 0.2;
+                world_label(&mut commands, &fx, tr.translation + Vec3::Y * 2.1, "Парирование!", Color::srgb(1.0, 0.85, 0.3));
+                sparks(&mut commands, &fx, at, front, 26, true);
+                slow.time = 0.2;
+                slow.speed = 0.25;
+                trauma.0 = (trauma.0 + 0.35).min(1.0);
+                events.write(GameEvent::Evaded { pos: tr.translation });
+                continue;
+            }
+            if p.mana >= sp.cost {
+                p.mana -= sp.cost;
+                amount *= 1.0 - sp.block;
+                kb *= 0.35;
+                lift = 0.0;
+                blocked = true;
+                sparks(&mut commands, &fx, at, front, 12, false);
+            } else {
+                p.state = PState::Normal;
+                world_label(&mut commands, &fx, tr.translation + Vec3::Y * 2.1, "Блок пробит", Color::srgb(0.6, 0.7, 1.0));
+            }
+        }
+        p.hp -= amount;
+        p.vel += m.dir * kb + Vec3::Y * lift;
+        if lift > 0.0 {
+            p.on_ground = false;
+        }
         p.since_hurt = 0.0;
-        p.state = PState::Normal; // удар прерывает атаку героя
-        p.queued = false;
-        trauma.0 = (trauma.0 + 0.5).min(1.0);
-        flash.0 = 1.0;
-        hurt_number(&mut commands, &fx, tr.translation + Vec3::Y * 2.0, m.amount.round() as i32);
-        events.write(GameEvent::HeroHurt { amount: m.amount, pos: tr.translation });
+        if blocked {
+            p.invuln = tuning.hurt_iframes * 0.5;
+            p.hurt = 0.08;
+            trauma.0 = (trauma.0 + 0.25).min(1.0);
+        } else {
+            p.invuln = tuning.hurt_iframes;
+            p.hurt = 0.3;
+            p.state = PState::Normal; // удар прерывает атаку героя
+            p.queued = false;
+            trauma.0 = (trauma.0 + 0.5).min(1.0);
+            flash.0 = 1.0;
+        }
+        hurt_number(&mut commands, &fx, tr.translation + Vec3::Y * 2.0, amount.round() as i32);
+        events.write(GameEvent::HeroHurt { amount, pos: tr.translation });
         if p.hp <= 0.0 {
             p.hp = 0.0;
             p.dead = tuning.hero_respawn;
@@ -374,8 +555,11 @@ fn control(
     mut strikes: MessageWriter<Strike>,
     mut q: Query<(&mut Player, &mut Transform)>,
     window: Query<&CursorOptions, With<PrimaryWindow>>,
-    mut auto: Option<ResMut<AutoAttack>>,
-    mut auto_dodge: Option<ResMut<AutoDodge>>,
+    (mut auto, mut auto_dodge, mut auto_sp): (
+        Option<ResMut<AutoAttack>>,
+        Option<ResMut<AutoDodge>>,
+        Option<ResMut<AutoSpecial>>,
+    ),
     mut events: MessageWriter<GameEvent>,
     fx: Res<FxAssets>,
     rigs: Query<&Rig, With<Player>>,
@@ -394,6 +578,7 @@ fn control(
         if p.dead <= 0.0 {
             p.dead = 0.0;
             p.hp = p.max_hp;
+            p.mana = p.max_mana;
             p.invuln = 1.5;
             p.state = PState::Normal;
             tr.translation = spawn_point(&arena);
@@ -427,6 +612,26 @@ fn control(
     p.dodge_cd -= dt;
     p.since_attack += dt;
 
+    // смена оружия 1…4 (в арене — чтобы сравнивать; в игре оружие задаст класс)
+    const KEYS: [KeyCode; 4] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4];
+    if p.state == PState::Normal {
+        for (i, k) in KEYS.iter().enumerate() {
+            if i < tuning.weapons.len() && i != p.weapon && keys.just_pressed(*k) {
+                p.weapon = i;
+                p.combo = 0;
+                p.since_attack = 9.0;
+                p.riposte = false;
+                world_label(&mut commands, &fx, tr.translation + Vec3::Y * 2.2, &tuning.weapons[i].name,
+                    Color::srgb(1.0, 0.9, 0.65));
+            }
+        }
+    }
+    let w = p.weapon(&tuning).clone();
+    let sp = &w.special;
+    if p.state != PState::Special {
+        p.mana = (p.mana + tuning.mana_regen * dt).min(p.max_mana);
+    }
+
     let mut dodge = keys.just_pressed(KeyCode::ShiftLeft);
     if let Some(a) = auto_dodge.as_mut() {
         a.t -= dt;
@@ -435,8 +640,9 @@ fn control(
             dodge = true;
         }
     }
-    // кувырок отменяет удар — для отзывчивости
-    if dodge && p.dodge_cd <= 0.0 && p.state != PState::Dodge {
+    // кувырок отменяет удар и приём (кроме рывка) — для отзывчивости
+    let dashing = p.state == PState::Special && sp.kind == "pierce";
+    if dodge && p.dodge_cd <= 0.0 && p.state != PState::Dodge && !dashing {
         let dir = if input != Vec3::ZERO { input } else { flat_forward(p.yaw) };
         p.state = PState::Dodge;
         p.t = 0.0;
@@ -455,15 +661,60 @@ fn control(
             click = true;
         }
     }
+    let mut rmb_down = captured && mouse.just_pressed(MouseButton::Right);
+    let mut rmb_held = captured && mouse.pressed(MouseButton::Right);
+    if let Some(a) = auto_sp.as_mut() {
+        a.t -= dt;
+        if a.t <= 0.0 {
+            a.t = a.every;
+            a.hold = a.hold_time;
+            rmb_down = true;
+        }
+        if a.hold > 0.0 {
+            a.hold -= dt;
+            rmb_held = true;
+        }
+    }
+
+    // особый приём: из стойки или после попадания удара (отмена восстановления)
+    let can_special = match p.state {
+        PState::Normal => true,
+        PState::Attack => p.hit_done,
+        _ => false,
+    };
+    if rmb_down && can_special {
+        if p.mana >= sp.cost {
+            if sp.kind != "block" {
+                p.mana -= sp.cost; // блок платит за каждый принятый удар
+            }
+            p.state = PState::Special;
+            p.t = 0.0;
+            p.sp_phase = 0;
+            p.charge = 0.0;
+            p.hit_done = false;
+            p.queued = false;
+            p.sp_tick = sp.tick * 0.4;
+            p.yaw = cam.yaw;
+            p.tag = p.tag.wrapping_add(1).max(1);
+            p.sp_dir = if sp.kind == "pierce" && input != Vec3::ZERO { input } else { fwd };
+            if sp.kind == "pierce" {
+                p.yaw = p.sp_dir.x.atan2(p.sp_dir.z);
+                events.write(GameEvent::Dodge { pos: tr.translation });
+            }
+        } else {
+            world_label(&mut commands, &fx, tr.translation + Vec3::Y * 2.2, "Мало маны", Color::srgb(0.45, 0.65, 1.0));
+        }
+    }
+
     match p.state {
         PState::Normal => {
             if click {
-                let next = if p.since_attack < tuning.combo_window && p.combo < tuning.attacks.len() - 1 {
+                let next = if p.since_attack < tuning.combo_window && p.combo + 1 < w.attacks.len() {
                     p.combo + 1
                 } else {
                     0
                 };
-                start_attack(&mut p, next, &tuning, cam.yaw);
+                start_attack(&mut p, next, &w.attacks[next], cam.yaw);
                 events.write(GameEvent::Swing { attack: next, pos: tr.translation });
             } else {
                 let target = input * tuning.move_speed;
@@ -500,33 +751,142 @@ fn control(
             if click {
                 p.queued = true;
             }
-            let a = tuning.attacks[p.combo].clone();
+            let a = w.attacks[p.combo.min(w.attacks.len() - 1)].clone();
             p.t += dt;
             let fwd_p = flat_forward(p.yaw);
             let swing_t = p.t - a.windup;
             // выпад вперёд во время удара, иначе гасим скорость
             let lunge = if (0.0..a.swing).contains(&swing_t) { a.lunge } else { 0.0 };
-            let target = fwd_p * lunge;
-            let cur = Vec3::new(p.vel.x, 0.0, p.vel.z);
-            let nv = cur.lerp(target, (25.0 * dt).min(1.0));
-            p.vel.x = nv.x;
-            p.vel.z = nv.z;
+            steer(&mut p, fwd_p * lunge, 25.0 * dt);
             if a.hop > 0.0 && (0.0..dt * 1.5).contains(&swing_t) {
                 p.vel.y = -16.0; // со всего маху вниз
             }
             if !p.hit_done && swing_t >= a.swing * a.hit_at {
                 p.hit_done = true;
-                strikes.write(Strike { origin: tr.translation, forward: fwd_p, attack: p.combo });
+                let slam = a.slam_radius > 0.0;
+                let center = if slam { tr.translation + fwd_p * 1.2 } else { tr.translation };
+                strikes.write(Strike {
+                    center,
+                    forward: fwd_p,
+                    attack: a.clone(),
+                    crit_chance: w.crit_chance,
+                    crit: p.riposte,
+                    tag: 0,
+                    ground_fx: slam,
+                });
+                p.riposte = false;
             }
-            let can_chain = p.combo < tuning.attacks.len() - 1;
+            let can_chain = p.combo + 1 < w.attacks.len();
             if p.queued && can_chain && swing_t >= a.swing * 0.9 {
                 let next = p.combo + 1;
-                start_attack(&mut p, next, &tuning, cam.yaw);
+                start_attack(&mut p, next, &w.attacks[next], cam.yaw);
                 events.write(GameEvent::Swing { attack: next, pos: tr.translation });
             } else if p.t >= a.total() {
                 p.state = PState::Normal;
                 p.since_attack = 0.0;
                 p.queued = false;
+            }
+        }
+        PState::Special => {
+            p.t += dt;
+            let fwd_p = flat_forward(p.yaw);
+            match sp.kind.as_str() {
+                // булава: держи ПКМ — заряд (стоишь), отпусти — прыжок и удар о землю волной
+                "charge_slam" => {
+                    steer(&mut p, Vec3::ZERO, 12.0 * dt);
+                    if p.sp_phase == 0 {
+                        p.charge = (p.t / sp.time.max(0.01)).min(1.0);
+                        if !rmb_held || p.t >= sp.time {
+                            p.sp_phase = 1;
+                            p.t = 0.0;
+                            p.vel.y = 4.5;
+                            p.on_ground = false;
+                            events.write(GameEvent::Swing { attack: 2, pos: tr.translation });
+                        }
+                    } else {
+                        if p.t >= SLAM_RISE && p.t - dt < SLAM_RISE {
+                            p.vel.y = -16.0;
+                        }
+                        if !p.hit_done && p.t >= SLAM_HIT {
+                            p.hit_done = true;
+                            let c = p.charge;
+                            let atk = sp_attack(
+                                sp,
+                                sp.damage + (sp.damage_max - sp.damage) * c,
+                                sp.radius + (sp.radius_max - sp.radius) * c,
+                                sp.stun * (0.5 + 0.5 * c),
+                                sp.shake * (0.6 + 0.4 * c),
+                            );
+                            strikes.write(Strike {
+                                center: tr.translation + fwd_p * 1.0,
+                                forward: fwd_p,
+                                attack: atk,
+                                crit_chance: w.crit_chance,
+                                crit: std::mem::take(&mut p.riposte),
+                                tag: 0,
+                                ground_fx: true,
+                            });
+                        }
+                        if p.t >= SLAM_END {
+                            p.state = PState::Normal;
+                            p.since_attack = 9.0;
+                        }
+                    }
+                }
+                // двуручный меч: вихрь — крутишься и медленно идёшь, удары по кругу
+                "whirl" => {
+                    steer(&mut p, input * sp.speed, 10.0 * dt);
+                    p.sp_tick -= dt;
+                    if p.sp_tick <= 0.0 {
+                        p.sp_tick += sp.tick;
+                        strikes.write(Strike {
+                            center: tr.translation,
+                            forward: fwd_p,
+                            attack: sp_attack(sp, sp.damage, sp.radius, 0.0, sp.shake),
+                            crit_chance: w.crit_chance,
+                            crit: std::mem::take(&mut p.riposte),
+                            tag: 0,
+                            ground_fx: false,
+                        });
+                        events.write(GameEvent::Swing { attack: 0, pos: tr.translation });
+                    }
+                    if p.t >= sp.time {
+                        p.state = PState::Normal;
+                        p.since_attack = 9.0;
+                        p.vel.x *= 0.4;
+                        p.vel.z *= 0.4;
+                    }
+                }
+                // два меча: рывок сквозь врагов, неуязвим, каждый задет один раз
+                "pierce" => {
+                    let v = p.sp_dir * sp.speed;
+                    p.vel.x = v.x;
+                    p.vel.z = v.z;
+                    strikes.write(Strike {
+                        center: tr.translation + p.sp_dir * 0.4,
+                        forward: p.sp_dir,
+                        attack: sp_attack(sp, sp.damage, sp.radius, 0.0, sp.shake),
+                        crit_chance: w.crit_chance,
+                        crit: p.riposte,
+                        tag: p.tag,
+                        ground_fx: false,
+                    });
+                    if p.t >= sp.time {
+                        p.state = PState::Normal;
+                        p.riposte = false;
+                        p.since_attack = 9.0;
+                        p.vel.x *= 0.25;
+                        p.vel.z *= 0.25;
+                    }
+                }
+                // меч и щит: держи ПКМ — блок спереди, медленный шаг; см. take_damage
+                _ => {
+                    steer(&mut p, input * sp.speed, 12.0 * dt);
+                    p.yaw = angle_lerp(p.yaw, cam.yaw, (16.0 * dt).min(1.0));
+                    if !rmb_held {
+                        p.state = PState::Normal;
+                    }
+                }
             }
         }
     }
@@ -563,8 +923,15 @@ fn control(
     p.idle_t += dt;
 }
 
-fn start_attack(p: &mut Player, i: usize, tuning: &Tuning, cam_yaw: f32) {
-    let a = &tuning.attacks[i];
+/// Плавно ведёт горизонтальную скорость к цели.
+fn steer(p: &mut Player, target: Vec3, k: f32) {
+    let cur = Vec3::new(p.vel.x, 0.0, p.vel.z);
+    let nv = cur.lerp(Vec3::new(target.x, 0.0, target.z), k.min(1.0));
+    p.vel.x = nv.x;
+    p.vel.z = nv.z;
+}
+
+fn start_attack(p: &mut Player, i: usize, a: &Attack, cam_yaw: f32) {
     p.state = PState::Attack;
     p.t = 0.0;
     p.combo = i;
@@ -574,6 +941,26 @@ fn start_attack(p: &mut Player, i: usize, tuning: &Tuning, cam_yaw: f32) {
     if a.hop > 0.0 {
         p.vel.y = a.hop;
         p.on_ground = false;
+    }
+}
+
+/// Показывает оружие, выбранное у героя, и прячет остальное.
+fn weapon_visuals(
+    q: Query<&Player>,
+    hw: Res<HeroWeapons>,
+    mut vis: Query<&mut Visibility>,
+    mut last: Local<Option<usize>>,
+) {
+    let Ok(p) = q.single() else { return };
+    if *last == Some(p.weapon) {
+        return;
+    }
+    *last = Some(p.weapon);
+    let ents = hw.r.iter().map(|x| Some(x.0)).enumerate().chain(hw.l.iter().map(|x| x.map(|y| y.0)).enumerate());
+    for (i, e) in ents {
+        if let Some(mut v) = e.and_then(|e| vis.get_mut(e).ok()) {
+            *v = if i == p.weapon { Visibility::Inherited } else { Visibility::Hidden };
+        }
     }
 }
 
@@ -601,6 +988,30 @@ fn blade_rot(dir: Vec3) -> Quat {
     Quat::from_rotation_arc(Vec3::Y, dir)
 }
 
+/// Отражение по x (левая рука повторяет траектории правой зеркально).
+fn mir(v: Vec3, left: bool) -> Vec3 {
+    if left { Vec3::new(-v.x, v.y, v.z) } else { v }
+}
+
+/// Поза ударной кисти в атаке: (положение у торса, поворот, скрутка корпуса, наклон).
+fn attack_pose(a: &Attack, t: f32, sh: Vec3, rest: Vec3, arm: f32) -> (Vec3, Quat, f32, f32) {
+    let d = a.dirs.map(|v| mir(Vec3::from_array(v), a.left).normalize());
+    let at = |dir: Vec3| sh + dir * arm;
+    let sgn = if a.left { -1.0 } else { 1.0 };
+    let (tw0, tw1) = (a.twist[0] * sgn, a.twist[1] * sgn);
+    if t < a.windup {
+        let u = ease_out(t / a.windup);
+        (rest.lerp(at(d[0]), u), Quat::IDENTITY.slerp(blade_rot(d[0]), u), tw0 * u, a.lean[0] * u)
+    } else if t < a.windup + a.swing {
+        let u = ease_out((t - a.windup) / a.swing);
+        let dir = path(&d, u);
+        (at(dir), blade_rot(dir), tw0 + (tw1 - tw0) * u, a.lean[0] + (a.lean[1] - a.lean[0]) * u)
+    } else {
+        let u = smooth((t - a.windup - a.swing) / a.recover);
+        (at(d[2]).lerp(rest, u), blade_rot(d[2]).slerp(Quat::IDENTITY, u), tw1 * (1.0 - u), a.lean[1] * (1.0 - u))
+    }
+}
+
 fn animate(
     time: Res<Time>,
     tuning: Res<Tuning>,
@@ -610,6 +1021,7 @@ fn animate(
     mut air: Local<f32>,
 ) {
     let Ok((p, rig)) = q.single() else { return };
+    let w = p.weapon(&tuning);
     // поза полёта включается плавно, а не рывком
     let want_air = if !p.on_ground && p.state == PState::Normal { 1.0 } else { 0.0 };
     *air += (want_air - *air) * (1.0 - (-10.0 * time.delta_secs()).exp());
@@ -621,6 +1033,11 @@ fn animate(
             }
         }
     };
+    let rest_of = |parts: &Query<(&Part, &mut Transform)>, e: Option<Entity>| {
+        e.and_then(|e| parts.get(e).ok()).map(|(pt, _)| pt.rest).unwrap_or(Vec3::ZERO)
+    };
+    let rest_r = rest_of(&parts, rig.hand_r);
+    let rest_l = rest_of(&parts, rig.hand_l);
     let s = p.speed01;
     let sw = p.phase.sin();
     let breathe = (p.idle_t * 2.4).sin() * 0.012;
@@ -636,11 +1053,16 @@ fn animate(
     let mut hand_l_off = Vec3::new(0.0, breathe, -0.16 * sw * s);
     let mut hand_r_off = Vec3::new(0.0, breathe, 0.16 * sw * s);
     let mut hand_r_rot = Quat::from_rotation_x(0.25 * s);
+    let mut hand_l_rot = Quat::IDENTITY;
     let mut hand_r_abs: Option<Vec3> = None;
+    let mut hand_l_abs: Option<Vec3> = None;
     let mut head_rot = Quat::IDENTITY;
     let mut head_off = Vec3::ZERO;
     let mut torso_off = Vec3::ZERO;
     let mut leg_off = Vec3::ZERO;
+    if w.grip == "shield" {
+        hand_l_off += Vec3::new(-0.04, 0.05, 0.12); // щит чуть впереди, наготове
+    }
 
     match p.state {
         PState::Dodge => {
@@ -682,31 +1104,107 @@ fn animate(
             }
         }
         PState::Attack => {
-            let a = &tuning.attacks[p.combo];
-            let d = a.dirs.map(|v| Vec3::from_array(v).normalize());
+            if let Some(atk) = w.attacks.get(p.combo) {
+                let left = atk.left;
+                let sh = mir(hero.shoulder, left);
+                let rest = if left { rest_l } else { rest_r };
+                let (pos, rot, tw, ln) = attack_pose(atk, p.t, sh, rest, w.arm_len);
+                // щит в толчке смотрит лицом вперёд, не поворачивается «клинком»
+                let rot = if left && w.grip == "shield" { Quat::IDENTITY } else { rot };
+                if left {
+                    hand_l_abs = Some(pos);
+                    hand_l_rot = rot;
+                    hand_r_off = Vec3::new(0.06 * tw.abs().min(1.0), 0.04, -0.14);
+                    hand_r_rot = Quat::IDENTITY;
+                } else {
+                    hand_r_abs = Some(pos);
+                    hand_r_rot = rot;
+                    hand_l_off = if w.grip == "shield" {
+                        Vec3::new(-0.08, 0.06, 0.14)
+                    } else {
+                        Vec3::new(-0.06 * tw.signum() * tw.abs().min(1.0), 0.04, -0.14)
+                    };
+                }
+                torso_rot = Quat::from_rotation_y(tw) * Quat::from_rotation_x(ln);
+                head_rot = Quat::from_rotation_y(-tw * 0.6);
+                leg = 0.4;
+                leg_l = Quat::from_rotation_x(-leg);
+                leg_r = Quat::from_rotation_x(leg * 0.8);
+                body_off = Vec3::Y * breathe - Vec3::Y * 0.03;
+            }
+        }
+        PState::Special => {
+            let sp = &w.special;
             let sh = hero.shoulder;
-            let rest = parts.get(rig.hand_r.unwrap()).map(|(pt, _)| pt.rest).unwrap_or(Vec3::ZERO);
-            let at = |dir: Vec3| sh + dir * tuning.arm_len;
-            let (pos, rot, tw, ln) = if p.t < a.windup {
-                let u = ease_out(p.t / a.windup);
-                (rest.lerp(at(d[0]), u), Quat::IDENTITY.slerp(blade_rot(d[0]), u), a.twist[0] * u, a.lean[0] * u)
-            } else if p.t < a.windup + a.swing {
-                let u = ease_out((p.t - a.windup) / a.swing);
-                let dir = path(&d, u);
-                (at(dir), blade_rot(dir), a.twist[0] + (a.twist[1] - a.twist[0]) * u, a.lean[0] + (a.lean[1] - a.lean[0]) * u)
-            } else {
-                let u = smooth((p.t - a.windup - a.swing) / a.recover);
-                (at(d[2]).lerp(rest, u), blade_rot(d[2]).slerp(Quat::IDENTITY, u), a.twist[1] * (1.0 - u), a.lean[1] * (1.0 - u))
-            };
-            hand_r_abs = Some(pos);
-            hand_r_rot = rot;
-            torso_rot = Quat::from_rotation_y(tw) * Quat::from_rotation_x(ln);
-            head_rot = Quat::from_rotation_y(-tw * 0.6);
-            hand_l_off = Vec3::new(-0.06 * tw.signum() * tw.abs().min(1.0), 0.04, -0.14);
-            leg = 0.4;
-            leg_l = Quat::from_rotation_x(-leg);
-            leg_r = Quat::from_rotation_x(leg * 0.8);
-            body_off = Vec3::Y * breathe - Vec3::Y * 0.03;
+            let at = |dir: Vec3| sh + dir.normalize() * w.arm_len;
+            match sp.kind.as_str() {
+                "charge_slam" => {
+                    let up = Vec3::new(-0.15, 1.0, -0.55).normalize();
+                    let down = Vec3::new(-0.05, -0.7, 0.85).normalize();
+                    let (pos, rot, ln) = if p.sp_phase == 0 {
+                        // заряд: булава над головой обеими руками, присед, дрожь растёт с зарядом
+                        let u = ease_out((p.t / 0.25).min(1.0));
+                        let tremble = Vec3::X * p.charge * 0.02 * (p.t * 55.0).sin();
+                        body_off = Vec3::Y * (-0.1 * p.charge * u);
+                        (rest_r.lerp(at(up), u) + tremble, Quat::IDENTITY.slerp(blade_rot(up), u), -0.35 * u)
+                    } else if p.t < SLAM_RISE {
+                        (at(up), blade_rot(up), -0.45)
+                    } else if p.t < SLAM_HIT {
+                        let u = ease_out((p.t - SLAM_RISE) / (SLAM_HIT - SLAM_RISE));
+                        let dir = slerp_dir(up, down, u);
+                        (at(dir), blade_rot(dir), -0.45 + 1.05 * u)
+                    } else {
+                        let u = smooth((p.t - SLAM_HIT) / (SLAM_END - SLAM_HIT));
+                        (at(down).lerp(rest_r, u), blade_rot(down).slerp(Quat::IDENTITY, u), 0.6 * (1.0 - u))
+                    };
+                    hand_r_abs = Some(pos);
+                    hand_r_rot = rot;
+                    hand_l_abs = Some(pos + rot * Vec3::new(0.0, -0.17, 0.0) + Vec3::X * 0.05);
+                    hand_l_rot = rot;
+                    torso_rot = Quat::from_rotation_x(ln);
+                    head_rot = Quat::from_rotation_x(-ln * 0.4);
+                    leg_l = Quat::from_rotation_x(-0.45);
+                    leg_r = Quat::from_rotation_x(0.35);
+                }
+                "whirl" => {
+                    // вихрь: всё тело вращается, клинок вытянут вбок горизонтально
+                    let spin = p.t * std::f32::consts::TAU * 2.4;
+                    body_rot = Quat::from_rotation_y(-spin);
+                    let side = Vec3::new(-1.0, 0.05, 0.3);
+                    hand_r_abs = Some(at(side));
+                    hand_r_rot = blade_rot(side.normalize());
+                    torso_rot = Quat::from_rotation_x(0.15) * Quat::from_rotation_y(0.3);
+                    leg_l = Quat::from_rotation_x(-0.35);
+                    leg_r = Quat::from_rotation_x(0.35);
+                    body_off = Vec3::Y * (-0.05);
+                }
+                "pierce" => {
+                    // рывок-выпад: корпус вперёд, клинки направлены по ходу
+                    let fr = Vec3::new(-0.2, 0.0, 1.0).normalize();
+                    hand_r_abs = Some(sh + fr * w.arm_len);
+                    hand_r_rot = blade_rot(fr);
+                    let fl = mir(fr, true);
+                    hand_l_abs = Some(mir(sh, true) + fl * w.arm_len);
+                    hand_l_rot = blade_rot(fl);
+                    body_rot = Quat::from_rotation_x(0.22);
+                    torso_rot = Quat::from_rotation_x(0.1);
+                    body_off = Vec3::Y * (-0.06);
+                    head_rot = Quat::from_rotation_x(-0.35);
+                    leg_l = Quat::from_rotation_x(-0.9);
+                    leg_r = Quat::from_rotation_x(0.7);
+                }
+                _ => {
+                    // блок: щит перед грудью, меч отведён назад, низкая стойка
+                    let u = ease_out((p.t / 0.08).min(1.0));
+                    hand_l_abs = Some((rest_l + hand_l_off).lerp(Vec3::new(0.1, 0.36, 0.3), u));
+                    hand_r_off = Vec3::new(0.02, 0.1, -0.12) * u;
+                    hand_r_rot = Quat::from_rotation_x(-0.5 * u);
+                    torso_rot = Quat::from_rotation_x(0.12 * u) * Quat::from_rotation_y(-0.2 * u);
+                    body_off = Vec3::Y * (-0.06 * u + breathe);
+                    leg_l = Quat::from_rotation_x(-0.35 * u + -0.4 * sw * s);
+                    leg_r = Quat::from_rotation_x(0.3 * u + 0.4 * sw * s);
+                }
+            }
         }
         PState::Normal => {}
     }
@@ -717,6 +1215,12 @@ fn animate(
         head_rot = Quat::from_rotation_x(-0.35 * k) * head_rot;
         hand_l_off += Vec3::new(0.0, 0.12 * k, 0.08 * k);
     }
+    // двуручник: левая кисть всегда на рукояти ниже правой
+    let pos_r = hand_r_abs.unwrap_or(rest_r + hand_r_off);
+    if w.grip == "two" && hand_l_abs.is_none() {
+        hand_l_abs = Some(pos_r + hand_r_rot * Vec3::new(0.0, -0.17, 0.0));
+        hand_l_rot = hand_r_rot;
+    }
     if let Ok((_, mut t)) = parts.get_mut(rig.body) {
         t.translation = body_off;
         t.rotation = body_rot;
@@ -725,10 +1229,15 @@ fn animate(
     set(&mut parts, rig.head, head_off, head_rot);
     set(&mut parts, rig.leg_l, leg_off, leg_l);
     set(&mut parts, rig.leg_r, leg_off, leg_r);
-    set(&mut parts, rig.hand_l, hand_l_off, Quat::IDENTITY);
+    if let Some(e) = rig.hand_l {
+        if let Ok((_, mut t)) = parts.get_mut(e) {
+            t.translation = hand_l_abs.unwrap_or(rest_l + hand_l_off);
+            t.rotation = hand_l_rot;
+        }
+    }
     if let Some(e) = rig.hand_r {
-        if let Ok((part, mut t)) = parts.get_mut(e) {
-            t.translation = hand_r_abs.unwrap_or(part.rest + hand_r_off);
+        if let Ok((_, mut t)) = parts.get_mut(e) {
+            t.translation = pos_r;
             t.rotation = hand_r_rot;
         }
     }
@@ -736,26 +1245,40 @@ fn animate(
 
 fn sample_trail(
     tuning: Res<Tuning>,
-    hero: Res<HeroInfo>,
-    q: Query<(&Player, &Rig)>,
+    hw: Res<HeroWeapons>,
+    q: Query<&Player>,
     gts: Query<&GlobalTransform>,
     mut trail: Query<&mut Trail>,
 ) {
-    let Ok((p, rig)) = q.single() else { return };
+    let Ok(p) = q.single() else { return };
     let Ok(mut tr) = trail.single_mut() else { return };
     tr.life = tuning.trail_life;
-    let active = p.state == PState::Attack && {
-        let a = &tuning.attacks[p.combo];
-        p.t > a.windup * 0.7 && p.t < a.windup + a.swing + a.recover * 0.3
+    let w = p.weapon(&tuning);
+    let (active, left) = match p.state {
+        PState::Attack => w
+            .attacks
+            .get(p.combo)
+            .map(|a| {
+                let on = p.t > a.windup * 0.7 && p.t < a.windup + a.swing + a.recover * 0.3;
+                (on && !(a.left && w.grip == "shield"), a.left)
+            })
+            .unwrap_or((false, false)),
+        PState::Special => match w.special.kind.as_str() {
+            "whirl" | "pierce" => (true, false),
+            "charge_slam" => (p.sp_phase == 1 && p.t > SLAM_RISE * 0.6 && p.t < SLAM_HIT + 0.1, false),
+            _ => (false, false),
+        },
+        _ => (false, false),
     };
     tr.active = active;
     if !active {
         return;
     }
-    let Some(w) = rig.weapon else { return };
-    let Ok(gt) = gts.get(w) else { return };
-    let base = gt.transform_point(Vec3::Y * hero.reach * 0.3);
-    let tip = gt.transform_point(Vec3::Y * hero.reach * 1.08);
+    let i = p.weapon.min(hw.r.len() - 1);
+    let Some((e, reach)) = (if left { hw.l[i] } else { Some(hw.r[i]) }) else { return };
+    let Ok(gt) = gts.get(e) else { return };
+    let base = gt.transform_point(Vec3::Y * reach * 0.3);
+    let tip = gt.transform_point(Vec3::Y * reach * 1.08);
     tr.samples.push_back((base, tip, 0.0));
 }
 
@@ -768,13 +1291,16 @@ fn camera_follow(
     player: Query<&Transform, (With<Player>, Without<Camera3d>)>,
     mut camera: Query<&mut Transform, With<Camera3d>>,
     enemies: Query<(&Transform, &crate::enemy::Enemy), (Without<Player>, Without<Camera3d>)>,
+    mut orbit: Local<Option<f32>>,
 ) {
     let Ok(pt) = player.single() else { return };
     let Ok(mut ct) = camera.single_mut() else { return };
     let dt = time.delta_secs();
     let target = pt.translation + Vec3::Y * tuning.cam_height;
     cam.focus = cam.focus.lerp(target, 1.0 - (-14.0 * dt).exp());
-    let f = flat_forward(cam.yaw);
+    // VOXEL_ORBIT=<рад> — для кадров самопроверки камера смотрит сбоку, герой — как обычно
+    let orbit = *orbit.get_or_insert_with(|| std::env::var("VOXEL_ORBIT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0));
+    let f = flat_forward(cam.yaw + orbit);
     let mut pos = cam.focus - f * cam.dist * cam.pitch.cos() + Vec3::Y * cam.dist * cam.pitch.sin();
     // не залезаем внутрь крупных врагов: подтягиваем камеру к герою
     for (et, en) in &enemies {

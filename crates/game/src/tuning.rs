@@ -25,6 +25,57 @@ pub struct Attack {
     pub dirs: [[f32; 3]; 3],
     pub twist: [f32; 2],
     pub lean: [f32; 2],
+    /// Удар левой рукой (парные мечи, толчок щитом): траектория зеркалится.
+    #[serde(default)]
+    pub left: bool,
+    /// Оглушение врагов, с.
+    #[serde(default)]
+    pub stun: f32,
+}
+
+/// Особый приём оружия на ПКМ. Поля, ненужные приёму, остаются нулями.
+#[derive(Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Special {
+    /// charge_slam | whirl | pierce | block
+    pub kind: String,
+    pub name: String,
+    /// Мана за применение (у блока — за каждый принятый удар).
+    pub cost: f32,
+    /// Макс. заряд / длительность вихря / длительность рывка, с.
+    pub time: f32,
+    pub damage: f32,
+    /// Урон при полном заряде.
+    pub damage_max: f32,
+    pub radius: f32,
+    pub radius_max: f32,
+    /// Оглушение (у блока — врага после парирования), с.
+    pub stun: f32,
+    /// Скорость движения в приёме, м/с.
+    pub speed: f32,
+    /// Интервал ударов вихря, с.
+    pub tick: f32,
+    pub knockback: f32,
+    pub lift: f32,
+    pub shake: f32,
+    pub hitstop: f32,
+    /// Доля урона, которую гасит блок.
+    pub block: f32,
+    /// Окно парирования от начала блока, с.
+    pub parry: f32,
+}
+
+/// Оружие: серия ударов на ЛКМ + особый приём на ПКМ. Модель — assets/game/weapons.json по id.
+#[derive(Deserialize, Clone)]
+pub struct Weapon {
+    pub id: String,
+    pub name: String,
+    /// one | two (обе руки на рукояти) | dual | shield
+    pub grip: String,
+    pub arm_len: f32,
+    pub crit_chance: f32,
+    pub attacks: Vec<Attack>,
+    pub special: Special,
 }
 
 impl Attack {
@@ -107,11 +158,13 @@ pub struct Tuning {
     pub cam_height: f32,
     pub cam_sens: f32,
     pub combo_window: f32,
-    pub crit_chance: f32,
     pub crit_mult: f32,
-    pub arm_len: f32,
     pub trail_life: f32,
-    pub attacks: Vec<Attack>,
+    pub hero_mana: f32,
+    pub mana_regen: f32,
+    /// Оружие на клавишах 1…N (в арене — для сравнения; в игре задаст класс).
+    pub weapons: Vec<Weapon>,
+    pub start_weapon: usize,
     pub goblin_hp: f32,
     pub goblin_speed: f32,
     pub goblin_count: usize,
