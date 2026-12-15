@@ -637,24 +637,43 @@ fn animate(
     let mut hand_r_rot = Quat::from_rotation_x(0.25 * s);
     let mut hand_r_abs: Option<Vec3> = None;
     let mut head_rot = Quat::IDENTITY;
+    let mut head_off = Vec3::ZERO;
 
     match p.state {
         PState::Dodge => {
-            // кувырок: группировка → оборот вокруг центра «комка» у земли → распрямление
             let k = (p.t / tuning.dodge_time).clamp(0.0, 1.0);
             let ease = |x: f32| 0.5 - 0.5 * (x.clamp(0.0, 1.0) * std::f32::consts::PI).cos();
-            let tuck = if k < 0.22 { ease(k / 0.22) } else if k > 0.72 { 1.0 - ease((k - 0.72) / 0.28) } else { 1.0 };
-            let roll = ease((k - 0.06) / 0.8);
-            body_rot = Quat::from_rotation_x(roll * std::f32::consts::TAU);
-            let c = Vec3::new(0.0, 0.58, 0.06); // центр сгруппированного тела в координатах модели
-            body_off = c - body_rot * c - Vec3::Y * 0.18 * tuck;
-            torso_rot = Quat::from_rotation_x(0.95 * tuck);
-            head_rot = Quat::from_rotation_x(0.55 * tuck);
-            leg_l = Quat::from_rotation_x(-1.55 * tuck);
-            leg_r = Quat::from_rotation_x(-1.35 * tuck);
-            hand_l_off = Vec3::new(-0.1, -0.06, 0.2) * tuck;
-            hand_r_off = Vec3::new(0.1, -0.06, 0.2) * tuck;
-            hand_r_rot = Quat::from_rotation_x(-1.2 * tuck); // клинок вдоль тела, назад
+            if tuning.dodge_style == "roll" {
+                // кувырок: группировка (голова втянута в плечи) → оборот у земли → распрямление
+                let tuck = if k < 0.22 { ease(k / 0.22) } else if k > 0.72 { 1.0 - ease((k - 0.72) / 0.28) } else { 1.0 };
+                let roll = ease((k - 0.06) / 0.8);
+                body_rot = Quat::from_rotation_x(roll * std::f32::consts::TAU);
+                let c = Vec3::new(0.0, 0.5, 0.06);
+                body_off = c - body_rot * c - Vec3::Y * 0.18 * tuck;
+                torso_rot = Quat::from_rotation_x(0.95 * tuck);
+                head_off = Vec3::new(0.0, -0.14, 0.05) * tuck;
+                head_rot = Quat::from_rotation_x(0.35 * tuck);
+                leg_l = Quat::from_rotation_x(-1.55 * tuck);
+                leg_r = Quat::from_rotation_x(-1.35 * tuck);
+                hand_l_off = Vec3::new(-0.1, -0.06, 0.2) * tuck;
+                hand_r_off = Vec3::new(0.1, -0.06, 0.2) * tuck;
+                hand_r_rot = Quat::from_rotation_x(-1.2 * tuck);
+            } else {
+                // рывок как в Trove: присед → низкий прыжок-выпад вперёд → приземление;
+                // голова остаётся сверху и смотрит вперёд
+                let crouch = if k < 0.15 { ease(k / 0.15) } else if k > 0.8 { 1.0 - ease((k - 0.8) / 0.2) } else { 1.0 };
+                let hop = (((k - 0.12) / 0.68).clamp(0.0, 1.0) * std::f32::consts::PI).sin();
+                let land = if k > 0.78 { (((k - 0.78) / 0.22) * std::f32::consts::PI).sin() } else { 0.0 };
+                body_off = Vec3::Y * (-0.12 * crouch + 0.16 * hop - 0.08 * land);
+                body_rot = Quat::from_rotation_x(0.35 * crouch);
+                torso_rot = Quat::from_rotation_x(0.25 * crouch);
+                head_rot = Quat::from_rotation_x(-0.45 * crouch);
+                leg_l = Quat::from_rotation_x(-1.1 * crouch);
+                leg_r = Quat::from_rotation_x(0.9 * crouch);
+                hand_l_off = Vec3::new(0.0, 0.06, -0.22) * crouch;
+                hand_r_off = Vec3::new(0.0, 0.06, -0.22) * crouch;
+                hand_r_rot = Quat::from_rotation_x(-0.9 * crouch);
+            }
         }
         PState::Attack => {
             let a = &tuning.attacks[p.combo];
@@ -697,7 +716,7 @@ fn animate(
         t.rotation = body_rot;
     }
     set(&mut parts, Some(rig.torso), Vec3::ZERO, torso_rot);
-    set(&mut parts, rig.head, Vec3::ZERO, head_rot);
+    set(&mut parts, rig.head, head_off, head_rot);
     set(&mut parts, rig.leg_l, Vec3::ZERO, leg_l);
     set(&mut parts, rig.leg_r, Vec3::ZERO, leg_r);
     set(&mut parts, rig.hand_l, hand_l_off, Quat::IDENTITY);

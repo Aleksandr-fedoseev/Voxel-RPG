@@ -97,6 +97,9 @@ pub struct Tuning {
     pub accel: f32,
     pub jump_vel: f32,
     pub gravity: f32,
+    /// «dash» — рывок как в Trove (по умолчанию), «roll» — кувырок через голову.
+    #[serde(default = "default_dodge_style")]
+    pub dodge_style: String,
     pub dodge_speed: f32,
     pub dodge_time: f32,
     pub dodge_cooldown: f32,
@@ -145,4 +148,8 @@ fn reload(keys: Res<ButtonInput<KeyCode>>, mut tuning: ResMut<Tuning>) {
             Err(e) => warn!("tuning.json: {e}"),
         }
     }
+}
+
+fn default_dodge_style() -> String {
+    "dash".into()
 }
