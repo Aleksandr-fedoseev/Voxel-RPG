@@ -76,6 +76,12 @@ pub struct Weapon {
     pub grip: String,
     pub arm_len: f32,
     pub crit_chance: f32,
+    /// Оружие за спиной (правая/левая рука): [x, y, z — рукоять относительно торса, м;
+    /// dx, dy, dz — куда смотрит клинок; поворот вокруг клинка, °].
+    #[serde(default)]
+    pub back_r: Vec<f32>,
+    #[serde(default)]
+    pub back_l: Vec<f32>,
     pub attacks: Vec<Attack>,
     pub special: Special,
 }
@@ -163,6 +169,8 @@ pub struct Tuning {
     pub crit_mult: f32,
     pub trail_life: f32,
     pub hero_mana: f32,
+    /// Через сколько секунд без боя герой сам убирает оружие за спину.
+    pub sheathe_after: f32,
     pub mana_regen: f32,
     /// Оружие на клавишах 1…N (в арене — для сравнения; в игре задаст класс).
     pub weapons: Vec<Weapon>,
