@@ -106,6 +106,60 @@ fn sway_amp(kind: &str) -> f32 {
     }
 }
 
+/// Крона лиственного дерева в осях модели: центр и радиус (м), материалы листьев (цвета из кроны).
+struct Crown {
+    center: Vec3,
+    radius: f32,
+    mats: Vec<Handle<StandardMaterial>>,
+}
+
+/// Лиственное дерево в мире — из его кроны падают листья (leaves.rs).
+#[derive(Component)]
+pub struct LeafTree {
+    pub center: Vec3,
+    pub radius: f32,
+    pub mats: Vec<Handle<StandardMaterial>>,
+}
+
+/// Крона по вокселям листвы (зелёные/жёлто-зелёные) модели дуба или берёзы.
+fn crown_of(v: &[i32], scale: f32, materials: &mut Assets<StandardMaterial>) -> Option<Crown> {
+    let (mut x0, mut x1, mut y0, mut y1, mut z0) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN, i32::MAX);
+    for c in v.chunks_exact(6) {
+        x0 = x0.min(c[0]);
+        x1 = x1.max(c[0]);
+        y0 = y0.min(c[1]);
+        y1 = y1.max(c[1]);
+        z0 = z0.min(c[2]);
+    }
+    let origin = Vec3::new((x0 + x1 + 1) as f32 / 2.0, (y0 + y1 + 1) as f32 / 2.0, z0 as f32);
+    let leaf: Vec<&[i32]> = v.chunks_exact(6).filter(|c| c[4] as f32 >= c[3] as f32 * 0.9 && c[4] as f32 > c[5] as f32 * 1.2).collect();
+    if leaf.len() < 30 {
+        return None;
+    }
+    let (mut lo, mut hi, mut rgb) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN), Vec3::ZERO);
+    for c in &leaf {
+        let p = Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32);
+        lo = lo.min(p);
+        hi = hi.max(p);
+        rgb += Vec3::new(c[3] as f32, c[4] as f32, c[5] as f32) / 255.0;
+    }
+    let rgb = rgb / leaf.len() as f32;
+    let center = crate::model::v2b(((lo + hi + Vec3::ONE) * 0.5 - origin) * scale);
+    let radius = (hi.x - lo.x).max(hi.y - lo.y) * 0.5 * scale;
+    // три оттенка: как в кроне, светлее и с желтизной (осенний лист)
+    let mats = [rgb, rgb * 1.2, Vec3::new(rgb.x * 1.35 + 0.08, rgb.y * 1.1, rgb.z * 0.6)]
+        .into_iter()
+        .map(|c| {
+            materials.add(StandardMaterial {
+                base_color: Color::srgb(c.x.min(1.0), c.y.min(1.0), c.z.min(1.0)),
+                perceptual_roughness: 0.9,
+                ..default()
+            })
+        })
+        .collect();
+    Some(Crown { center, radius, mats })
+}
+
 /// Загруженный столбец чанков: меши и природа.
 struct Column {
     ents: Vec<Entity>,
@@ -123,6 +177,7 @@ struct Streamer {
     mat: Handle<StandardMaterial>,
     water: Handle<StandardMaterial>,
     props: HashMap<String, Handle<Mesh>>,
+    crowns: HashMap<String, Crown>,
     loaded: HashMap<(i32, i32), Column>,
     tasks: Vec<((i32, i32), Task<ColumnBuild>)>,
     view: i32,
@@ -145,6 +200,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     });
     let pf: PropFile = load_json("arena.json");
     let mut props = HashMap::new();
+    let mut crowns = HashMap::new();
     for (name, v) in &pf.models {
         props.insert(name.clone(), meshes.add(prop_mesh(v, pf.prop_scale)));
     }
@@ -152,6 +208,11 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         let nf: NatureFile = load_json("nature.json");
         for (name, v) in &nf.models {
             props.insert(name.clone(), meshes.add(prop_mesh(v, nf.scale)));
+            if name.starts_with("oak") || name.starts_with("birch") {
+                if let Some(c) = crown_of(v, nf.scale, &mut materials) {
+                    crowns.insert(name.clone(), c);
+                }
+            }
         }
     }
     let mut terrain = Terrain { wgen: wgen.clone(), block: wgen.cfg.block, obstacles: HashMap::new() };
@@ -173,7 +234,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         }
     }
     commands.insert_resource(terrain);
-    commands.insert_resource(Streamer { mat, water, props, loaded: HashMap::new(), tasks: Vec::new(), view });
+    commands.insert_resource(Streamer { mat, water, props, crowns, loaded: HashMap::new(), tasks: Vec::new(), view });
 }
 
 /// Меш модели природы: основание по центру, низ — на земле.
@@ -246,16 +307,16 @@ fn stream(
             let rot = Quat::from_rotation_y(p.rot.to_radians());
             let amp = sway_amp(&p.kind);
             let pos = Vec3::new(p.pos[0], p.pos[1] - 0.02, p.pos[2]);
-            ents.push(
-                commands
-                    .spawn((
-                        Mesh3d(mesh.clone()),
-                        MeshMaterial3d(st.mat.clone()),
-                        Transform::from_translation(pos).with_rotation(rot).with_scale(Vec3::splat(p.scale)),
-                        Sway { base: rot, amp, phase: p.pos[0] * 0.37 + p.pos[2] * 0.21 },
-                    ))
-                    .id(),
-            );
+            let mut e = commands.spawn((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(st.mat.clone()),
+                Transform::from_translation(pos).with_rotation(rot).with_scale(Vec3::splat(p.scale)),
+                Sway { base: rot, amp, phase: p.pos[0] * 0.37 + p.pos[2] * 0.21 },
+            ));
+            if let Some(c) = st.crowns.get(&p.kind) {
+                e.insert(LeafTree { center: pos + rot * c.center * p.scale, radius: c.radius * p.scale, mats: c.mats.clone() });
+            }
+            ents.push(e.id());
             if p.radius > 0.0 {
                 terrain.add_obstacle(Vec2::new(pos.x, pos.z), p.radius);
             }
