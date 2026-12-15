@@ -29,7 +29,7 @@
 
   "weapons": [
     { "id": "mace", "name": "Булава", "grip": "two", "arm_len": 0.36, "crit_chance": 0.15,
-      "back_r": [-0.183, 0.623, -0.27, 0.571, -0.821, 0.0, 90],
+      "back_r": [-0.2, 0.8, -0.27, 0.62, -0.78, 0.0, 90],
       "attacks": [
         { "name": "тяжёлый боковой", "windup": 0.15, "swing": 0.13, "recover": 0.28, "hit_at": 0.5,
           "damage": 20, "range": 2.6, "arc_deg": 150, "knockback": 7.5, "lift": 3.0,
@@ -52,7 +52,7 @@
         "knockback": 10.0, "lift": 8.0, "shake": 1.0, "hitstop": 0.15 } },
 
     { "id": "greatsword", "name": "Двуручный меч", "grip": "two", "arm_len": 0.38, "crit_chance": 0.2,
-      "back_r": [-0.314, 1.046, -0.27, 0.498, -0.867, 0.0, 90],
+      "back_r": [-0.3, 1.01, -0.27, 0.8, -0.6, 0.0, 90],
       "attacks": [
         { "name": "широкий", "windup": 0.14, "swing": 0.14, "recover": 0.24, "hit_at": 0.5,
           "damage": 18, "range": 3.4, "arc_deg": 200, "knockback": 6.5, "lift": 2.5,
@@ -80,8 +80,8 @@
         "shake": 0.2, "hitstop": 0.03 } },
 
     { "id": "dual", "name": "Два меча", "grip": "dual", "arm_len": 0.38, "crit_chance": 0.35,
-      "back_r": [-0.24, 0.705, -0.26, 0.571, -0.821, 0.0, 90],
-      "back_l": [0.24, 0.705, -0.32, -0.571, -0.821, 0.0, 90],
+      "back_r": [-0.22, 0.78, -0.26, 0.62, -0.78, 0.0, 90],
+      "back_l": [0.22, 0.78, -0.32, -0.62, -0.78, 0.0, 90],
       "attacks": [
         { "name": "правый", "windup": 0.04, "swing": 0.08, "recover": 0.14, "hit_at": 0.45,
           "damage": 7, "range": 2.3, "arc_deg": 140, "knockback": 2.0, "lift": 1.0,
@@ -119,8 +119,8 @@
         "shake": 0.3, "hitstop": 0.06 } },
 
     { "id": "sword_shield", "name": "Меч и щит", "grip": "shield", "arm_len": 0.42, "crit_chance": 0.2,
-      "back_r": [-0.24, 0.705, -0.42, 0.571, -0.821, 0.0, 90],
-      "back_l": [0.0, 0.38, -0.08, 0.0, 1.0, 0.0, 180],
+      "back_r": [-0.22, 0.78, -0.42, 0.62, -0.78, 0.0, 90],
+      "back_l": [0.0, 0.42, -0.08, 0.0, 1.0, 0.0, 180],
       "attacks": [
         { "name": "наискось", "windup": 0.07, "swing": 0.11, "recover": 0.22, "hit_at": 0.45,
           "damage": 14, "range": 2.6, "arc_deg": 150, "knockback": 5.0, "lift": 2.5,
