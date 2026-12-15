@@ -26,3 +26,15 @@
 - **Файлы:** `tools/voxel/nature.py`, `assets/game/nature.json`.
 - **Проверка:** `python3 tools/voxel/nature.py`, превью Blender `.studioigor/captures/lookdev/nature_v1.png` (все 23 модели на поляне рядом с героем).
 - **Что осталось:** перехожу к W6 (природа по биомам).
+
+## W6. Природа по биомам (`f908083`)
+- **Сделано:** `tools/voxel/nature.py` дополнен 40 новыми биомными моделями (всего 63 в `assets/game/nature.json`, scale 0.1 м, z=0, чистые палитры Cube World). Превью 5 полос-биомов с героем: `.studioigor/captures/lookdev/nature_biomes.png` (2 итерации: утончены снежные шапки на `pine_snow_*` для контраста с хвоёй, уплотнена крона `oak_big`).
+- **Таблица новых моделей (модель → биом → высота м → вокселей):**
+  - **Луг:** `flowers_5` 0.6/59, `flowers_6` 0.5/46, `grass_tall_1` 0.7/43, `grass_tall_2` 0.9/66, `grass_tall_3` 1.0/84, `oak_big` 8.4/74452, `haystack` 1.8/4428 (+ W4 `flowers_1..4`, `grass_1..4`, `oak_1..3`).
+  - **Лес:** `fern_1` 0.4/54, `fern_2` 0.5/84, `fern_3` 0.5/108, `mushroom_1` 0.6/57, `mushroom_2` 0.6/69, `mushroom_3` 0.6/57, `mushroom_4` 0.6/69, `log_moss` 0.7/524, `stump_moss` 0.7/269, `bush_berry` 1.0/1159, `pine_old` 10.8/33240 (+ W4 `pine_1..2`, `stump`, `log`).
+  - **Холмы:** `birch_3` 5.2/7055, `bush_dry_1` 0.7/557, `bush_dry_2` 1.1/1723, `rock_flat_1` 0.5/375, `rock_flat_2` 0.6/1033, `grass_dry_1` 0.6/39, `grass_dry_2` 0.8/58 (+ W4 `birch_1..2`).
+  - **Горы:** `pine_snow_1` 6.6/12981, `pine_snow_2` 8.0/21555, `boulder_snow_1` 1.0/753, `boulder_snow_2` 1.4/1900, `crystal_1` 1.3/423, `crystal_2` 1.7/570, `grass_alpine_1` 0.6/38, `grass_alpine_2` 0.7/47.
+  - **Берег/вода:** `reeds_1` 1.0/69, `reeds_2` 1.3/97, `reeds_3` 1.5/127, `lily_1` 0.1/40, `lily_2` 0.3/60, `driftwood` 0.5/168, `shell_rock` 0.7/501.
+- **Файлы:** `tools/voxel/nature.py`, `assets/game/nature.json`.
+- **Проверка:** `python3 tools/voxel/nature.py`, превью Blender `.studioigor/captures/lookdev/nature_biomes.png`.
+- **Что осталось:** перехожу к W7 (стартовое меню и пауза).
