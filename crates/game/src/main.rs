@@ -8,6 +8,7 @@ mod audio;
 mod enemy;
 mod events;
 mod fx;
+mod graphics;
 mod hud;
 mod model;
 mod player;
@@ -15,7 +16,6 @@ mod sky;
 mod tuning;
 mod world;
 
-use bevy::light::CascadeShadowConfigBuilder;
 use bevy::pbr::DistanceFog;
 use bevy::post_process::bloom::Bloom;
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -46,7 +46,7 @@ fn main() {
             brightness: 380.0,
             ..default()
         })
-        .add_plugins((tuning::plugin, events::plugin, audio::plugin, sky::plugin, fx::plugin, world::plugin, player::plugin, enemy::plugin, hud::plugin))
+        .add_plugins((tuning::plugin, events::plugin, audio::plugin, sky::plugin, graphics::plugin, fx::plugin, world::plugin, player::plugin, enemy::plugin, hud::plugin))
         .add_systems(Startup, setup)
         .add_systems(Update, capture)
         .run();
@@ -87,7 +87,6 @@ fn setup(mut commands: Commands) {
             ..default()
         },
         Transform::from_xyz(-6.0, 12.0, -8.0).looking_at(Vec3::ZERO, Vec3::Y),
-        CascadeShadowConfigBuilder { maximum_distance: 45.0, first_cascade_far_bound: 10.0, ..default() }.build(),
     ));
     // подсветка неба с обратной стороны: тени цветные и светлые, как в Cube World, а не чёрные
     commands.spawn((

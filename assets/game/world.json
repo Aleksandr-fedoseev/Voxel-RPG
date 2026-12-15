@@ -18,13 +18,110 @@
         "#8fcb43",
         "#bccd52"
       ],
-      "trees": 0.12,
-      "rocks": 0.12,
-      "bushes": 0.35,
-      "tree_kinds": [
-        "oak"
-      ],
-      "plan_color": "#8fd14f"
+      "plan_color": "#8fd14f",
+      "flora": [
+        {
+          "kinds": [
+            "oak_1",
+            "oak_2",
+            "oak_3"
+          ],
+          "cell": 24,
+          "chance": 0.35,
+          "scale": [
+            0.85,
+            1.25
+          ],
+          "radius": 0.5
+        },
+        {
+          "kinds": [
+            "birch_1",
+            "birch_2"
+          ],
+          "cell": 28,
+          "chance": 0.15,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "radius": 0.35
+        },
+        {
+          "kinds": [
+            "bush_1",
+            "bush_2",
+            "bush_3"
+          ],
+          "cell": 10,
+          "chance": 0.3,
+          "scale": [
+            0.8,
+            1.3
+          ],
+          "patch": 0.45,
+          "patch_scale": 30
+        },
+        {
+          "kinds": [
+            "grass_1",
+            "grass_2",
+            "grass_3",
+            "grass_4"
+          ],
+          "cell": 3,
+          "chance": 0.4,
+          "scale": [
+            0.8,
+            1.4
+          ],
+          "patch": 0.38,
+          "patch_scale": 22
+        },
+        {
+          "kinds": [
+            "flowers_1",
+            "flowers_2",
+            "flowers_3",
+            "flowers_4"
+          ],
+          "cell": 4,
+          "chance": 0.5,
+          "scale": [
+            0.9,
+            1.3
+          ],
+          "patch": 0.64,
+          "patch_scale": 16,
+          "patch_kind": true
+        },
+        {
+          "kinds": [
+            "rock_1",
+            "rock_2"
+          ],
+          "cell": 30,
+          "chance": 0.25,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "radius": 0.5
+        },
+        {
+          "kinds": [
+            "stump",
+            "log"
+          ],
+          "cell": 45,
+          "chance": 0.2,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "radius": 0.4
+        }
+      ]
     },
     {
       "name": "лес",
@@ -38,15 +135,111 @@
         "#56a336",
         "#77b545"
       ],
-      "trees": 0.75,
-      "rocks": 0.18,
-      "bushes": 0.5,
-      "tree_kinds": [
-        "pine",
-        "pine",
-        "oak"
-      ],
-      "plan_color": "#2e7d32"
+      "plan_color": "#2e7d32",
+      "flora": [
+        {
+          "kinds": [
+            "pine_1",
+            "pine_2",
+            "pine_1",
+            "pine_2",
+            "oak_1",
+            "oak_2",
+            "oak_3"
+          ],
+          "cell": 7,
+          "chance": 0.55,
+          "scale": [
+            0.85,
+            1.3
+          ],
+          "radius": 0.45
+        },
+        {
+          "kinds": [
+            "birch_1",
+            "birch_2"
+          ],
+          "cell": 16,
+          "chance": 0.2,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "radius": 0.35
+        },
+        {
+          "kinds": [
+            "bush_1",
+            "bush_2",
+            "bush_3"
+          ],
+          "cell": 7,
+          "chance": 0.35,
+          "scale": [
+            0.8,
+            1.3
+          ]
+        },
+        {
+          "kinds": [
+            "grass_1",
+            "grass_2",
+            "grass_3",
+            "grass_4"
+          ],
+          "cell": 4,
+          "chance": 0.3,
+          "scale": [
+            0.9,
+            1.5
+          ],
+          "patch": 0.45,
+          "patch_scale": 18
+        },
+        {
+          "kinds": [
+            "flowers_2",
+            "flowers_3"
+          ],
+          "cell": 8,
+          "chance": 0.25,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "patch": 0.7,
+          "patch_scale": 14,
+          "patch_kind": true
+        },
+        {
+          "kinds": [
+            "log",
+            "stump"
+          ],
+          "cell": 18,
+          "chance": 0.3,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "radius": 0.45
+        },
+        {
+          "kinds": [
+            "rock_1",
+            "rock_2",
+            "rock_3"
+          ],
+          "cell": 22,
+          "chance": 0.3,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "radius": 0.6
+        }
+      ]
     },
     {
       "name": "холмы",
@@ -60,14 +253,83 @@
         "#97b955",
         "#b3bf6a"
       ],
-      "trees": 0.08,
-      "rocks": 0.55,
-      "bushes": 0.15,
-      "tree_kinds": [
-        "pine"
-      ],
       "ridge": 0.3,
-      "plan_color": "#c0ca33"
+      "plan_color": "#c0ca33",
+      "flora": [
+        {
+          "kinds": [
+            "birch_1",
+            "birch_2"
+          ],
+          "cell": 18,
+          "chance": 0.3,
+          "scale": [
+            0.85,
+            1.2
+          ],
+          "radius": 0.35
+        },
+        {
+          "kinds": [
+            "bush_1",
+            "bush_2",
+            "bush_3"
+          ],
+          "cell": 12,
+          "chance": 0.3,
+          "scale": [
+            0.8,
+            1.2
+          ]
+        },
+        {
+          "kinds": [
+            "grass_1",
+            "grass_2",
+            "grass_3",
+            "grass_4"
+          ],
+          "cell": 4,
+          "chance": 0.3,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "patch": 0.35,
+          "patch_scale": 20
+        },
+        {
+          "kinds": [
+            "flowers_1",
+            "flowers_4"
+          ],
+          "cell": 7,
+          "chance": 0.35,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "patch": 0.68,
+          "patch_scale": 14,
+          "patch_kind": true
+        },
+        {
+          "kinds": [
+            "rock_2",
+            "rock_3"
+          ],
+          "cell": 14,
+          "chance": 0.4,
+          "scale": [
+            0.9,
+            1.5
+          ],
+          "radius": 0.7
+        }
+      ],
+      "terrace": 4,
+      "outcrops": 0.7,
+      "warm_stone": true
     },
     {
       "name": "горы",
@@ -82,13 +344,66 @@
         "#77a14f",
         "#93ab62"
       ],
-      "trees": 0.12,
-      "rocks": 0.6,
-      "bushes": 0.1,
-      "tree_kinds": [
-        "pine"
+      "plan_color": "#8d6e63",
+      "flora": [
+        {
+          "kinds": [
+            "pine_1",
+            "pine_2"
+          ],
+          "cell": 12,
+          "chance": 0.35,
+          "scale": [
+            0.8,
+            1.2
+          ],
+          "radius": 0.45
+        },
+        {
+          "kinds": [
+            "rock_1",
+            "rock_2",
+            "rock_3"
+          ],
+          "cell": 10,
+          "chance": 0.45,
+          "scale": [
+            0.9,
+            1.7
+          ],
+          "radius": 0.7
+        },
+        {
+          "kinds": [
+            "grass_1",
+            "grass_2",
+            "grass_3",
+            "grass_4"
+          ],
+          "cell": 5,
+          "chance": 0.25,
+          "scale": [
+            0.9,
+            1.15
+          ],
+          "patch": 0.4,
+          "patch_scale": 15
+        },
+        {
+          "kinds": [
+            "bush_1",
+            "bush_2",
+            "bush_3"
+          ],
+          "cell": 16,
+          "chance": 0.15,
+          "scale": [
+            0.9,
+            1.15
+          ]
+        }
       ],
-      "plan_color": "#8d6e63"
+      "outcrops": 0.64
     }
   ],
   "places": [
@@ -109,9 +424,6 @@
     "#6d6a67"
   ],
   "path": "#c79b62",
-  "tree_cell": 9,
-  "rock_cell": 14,
-  "bush_cell": 6,
   "sand": "#e3cf8f",
   "snow": "#f2f5fa",
   "water": "#3f8fd6",
@@ -132,5 +444,9 @@
     "height_min": 0,
     "height_max": 90,
     "blend_px": 5
-  }
+  },
+  "stone_warm": [
+    "#c98a52",
+    "#a5683d"
+  ]
 }

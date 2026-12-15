@@ -1,0 +1,8 @@
+{
+  "start": 1,
+  "presets": [
+    { "name": "низкое",  "aa": "none", "ssao": false, "shadow_distance": 40,  "soft_shadows": false },
+    { "name": "среднее", "aa": "smaa", "ssao": false, "shadow_distance": 70,  "soft_shadows": true },
+    { "name": "высокое", "aa": "taa",  "ssao": true,  "shadow_distance": 100, "soft_shadows": true }
+  ]
+}

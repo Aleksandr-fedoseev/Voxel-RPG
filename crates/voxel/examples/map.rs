@@ -39,10 +39,13 @@ fn main() {
             continue;
         }
         let p = ((j * n + i) * 3) as usize;
-        let c = match pr.kind.as_str() {
+        let k = pr.kind.split('_').next().unwrap_or("");
+        let c = match k {
             "pine" => [20, 70, 40],
             "oak" => [40, 110, 30],
+            "birch" => [220, 220, 200],
             "rock" => [150, 150, 150],
+            "flowers" => [240, 80, 160],
             _ => continue,
         };
         img[p..p + 3].copy_from_slice(&c);
