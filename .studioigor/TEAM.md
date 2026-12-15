@@ -17,8 +17,8 @@
    git merge main                                             # перед каждой задачей
    ```
 2. **Не трогай чужие файлы.** Менеджер правит: `crates/game/src/enemy.rs`, `player.rs`,
-   `hud.rs`, `fx.rs`, `events.rs`, `arena.rs`, `assets/game/tuning.json`, `tools/voxel/hero.py`,
-   `tools/voxel/troll.py`, `tools/voxel/weapons.py`, `assets/game/weapons.json` и всё в `.studioigor/` (кроме твоего файла отчётов).
+   `hud.rs`, `fx.rs`, `events.rs`, `arena.rs`, `sky.rs`, `assets/game/tuning.json`,
+   `tools/voxel/troll.py` (hero.py — теперь твой, см. W5), `tools/voxel/weapons.py`, `crates/voxel/*` (ядро мира), `assets/game/weapons.json` и всё в `.studioigor/` (кроме твоего файла отчётов).
    Твои файлы перечислены в каждой задаче. Если без правки чужого файла никак, опиши нужную
    правку в отчёте, менеджер внесёт её сам.
 3. **Git:** коммить обычным `git commit` в ветку `worker`. В сообщениях и коде не должно быть
@@ -120,6 +120,29 @@ W1 (звук) и W2 (гоблин и скелет v3) приняты и влит
 - Твои файлы: `tools/voxel/nature.py`, `assets/game/nature.json`.
 - Готово, когда: превью выглядит как поляна Cube World, все модели в `nature.json`, в отчёте —
   список моделей с высотой в метрах и число вокселей.
+
+### W5. Герой v6: лицо, одежда, броня, видимая экипировка — [ ] воркер
+Зачем: пользователь хочет доделать главного героя. Делай после W3–W4 (или раньше W4, если W4
+застрял). Референсы: `~/Документы/GitHub/voxel-rpg/.studioigor/refs/cw_races/*.jpg`,
+`.../refs/cubeworld/*.jpg`. Утверждённые пропорции (DECISIONS #6–9) не меняй.
+- **Лицо и голова** (`tools/voxel/hero.py`): крупнее и выразительнее глаза (белок + цветной зрачок +
+  блик), брови, рот; объёмнее причёски (не «шапка»), бороды — цельные формы с усами. Чисто, без
+  тёмных пятен. Все 4 расы × 2 пола.
+- **Одежда и броня**: у кирасы объём (пластины, пояс, кромка), носки сапог ровные (не зубчатые),
+  фактура ткани ±1 ступень, швы и ремни.
+- **Видимая экипировка** — новый скрипт `tools/voxel/equipment.py` → `assets/game/equipment.json`:
+  `{"scale": 0.07, "items": {"id": {"attach": "head|torso|hand_l|hand_r", "voxels": [x,y,z,r,g,b,…]}}}`,
+  координаты — относительно точки сустава (`pivot` части в `hero.json`), как в `weapons.json`.
+  Нужны: шлемы `helm_leather`, `helm_iron`, `helm_hood` (капюшон), наплечники `pauldrons_leather`,
+  `pauldrons_iron`, плащ `cloak` (на torso, за спиной), нагрудники `chest_leather`, `chest_chain`,
+  `chest_plate` (надеваются поверх торса, чуть шире). Шлем не должен утапливать лицо: глаза видны.
+- **Не меняй** `pivot` частей и `shoulder_r` в `hero.json` — на них завязаны анимации и оружие.
+  Пересобрать `hero.json` можно через `export_game.py`, но функцию `arena` и `weapons.py` не трогай.
+- Твои файлы: `tools/voxel/hero.py`, `tools/voxel/equipment.py`, `assets/game/hero.json`,
+  `assets/game/equipment.json`, `tools/voxel/creator.html` (по желанию — показать экипировку).
+- Готово, когда: рендер `.studioigor/captures/lookdev/hero_v6.png` — герой спереди/сбоку/сзади
+  + 3 комплекта экипировки (кожа, кольчуга, латы); крупный план лица; сравнение с Cube World,
+  минимум 3 итерации. Подключать экипировку в игру будет менеджер.
 
 ## Сделано (в main — перед задачей сделай `git merge main`)
 - M1: атаки врагов, HP героя, урон, неуязвимость в кувырке, смерть и возрождение. Шлются
