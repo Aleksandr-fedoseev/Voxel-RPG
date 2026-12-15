@@ -19,3 +19,10 @@
 - **Файлы:** `tools/voxel/enemies.py`, `assets/game/goblin.json`, `assets/game/skeleton.json`.
 - **Проверка:** превью Blender `.studioigor/captures/lookdev/enemies_v4.png` (общий план + крупные портреты голов рядом с героем) и игровой кадр `.studioigor/captures/gym/w3_goblins.png`.
 - **Что осталось:** по плану перехожу к W4 (набор природы).
+
+## W4. Набор природы в стиле Cube World (`9cadfc0`)
+- **Сделано:** написан `tools/voxel/nature.py` и экспортирован `assets/game/nature.json` (scale 0.1 м, z вверх, min z=0, центр основания (0,0), ступенчатые чистые палитры без шума). Проведено 3 итерации рендера/критики в Blender (`.studioigor/captures/lookdev/nature_v1.png`) в сравнении с референсами Cube World: уплотнены стволы и кроны дубов, сглажен градиент сфер, добавлены чечевички берёз по всей окружности, переделаны силуэты валунов и органичный мох на бревне.
+- **Модели (высота м / вокселей):** `oak_1` 5.4 / 26299, `oak_2` 6.2 / 44522, `oak_3` 6.8 / 55524; `birch_1` 5.8 / 7461, `birch_2` 6.5 / 8262; `pine_1` 6.4 / 12065, `pine_2` 7.6 / 18949; `bush_1` 0.7 / 431, `bush_2` 0.9 / 907, `bush_3` 1.1 / 1759; `grass_1` 0.4 / 20, `grass_2` 0.5 / 31, `grass_3` 0.6 / 41, `grass_4` 0.5 / 38; `flowers_1` 0.6 / 50 (жёлт.), `flowers_2` 0.6 / 47 (син.), `flowers_3` 0.6 / 41 (бел.), `flowers_4` 0.6 / 42 (красн.); `rock_1` 0.6 / 244, `rock_2` 1.0 / 729, `rock_3` 1.3 / 1951; `stump` 0.6 / 253, `log` 0.6 / 468.
+- **Файлы:** `tools/voxel/nature.py`, `assets/game/nature.json`.
+- **Проверка:** `python3 tools/voxel/nature.py`, превью Blender `.studioigor/captures/lookdev/nature_v1.png` (все 23 модели на поляне рядом с героем).
+- **Что осталось:** перехожу к W6 (природа по биомам).
