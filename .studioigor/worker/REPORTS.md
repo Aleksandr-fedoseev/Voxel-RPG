@@ -55,3 +55,14 @@
 - **Файлы:** `tools/voxel/props.py`, `assets/game/props.json`.
 - **Проверка:** `python3 tools/voxel/props.py`, превью Blender `.studioigor/captures/lookdev/props_v1.png` (4 группы + герой в центре для масштаба).
 - **Что осталось:** перехожу к W5 (герой v6 и видимая экипировка).
+
+## W5 (частично: экипировка `1d9131e`, откат `hero.py`/`hero.json` к main `acc48f8`)
+- **Сделано:** до обновления TEAM.md был создан `tools/voxel/equipment.py` → `assets/game/equipment.json` (scale 0.07, 9 предметов: `helm_leather`, `helm_iron`, `helm_hood`, `pauldrons_leather`, `pauldrons_iron`, `cloak`, `chest_leather`, `chest_chain`, `chest_plate`, координаты в сетке `hero.json` относительно `pivot.z`, `origin = Vec3::new(0.5, 0.0, 0.0)`). После `git merge main` увидел, что W5 забрал менеджер — откатил `tools/voxel/hero.py` и `assets/game/hero.json` к `main`, чтобы не было конфликтов; `equipment.py` и `equipment.json` оставил (превью `.studioigor/captures/lookdev/hero_v6.png`).
+
+## W9. Гоблины v5 в стиле Veloren, 2 вида (`aa72f61`)
+- **Сделано:** изучены референсы `refs/veloren_goblins/*.png`, проведено 3 итерации рендера/критики в Blender (`.studioigor/captures/lookdev/goblins_v5.png`). Оба вида имеют огромную голову (~45–50% роста), тёмно-оливковую кожу с плавными ступенями без шума, светло-оливковый выступающий подбородок, широкий красный оскал с раздельными зубами и клыками, крупные горящие глаза 2×2 с нависшими бровями и длинные острые уши в стороны.
+  - **Разбойник (`goblin.json`):** 1.47 м (21 вокс, ~0.77 героя, 1659 вокс), растрёпанные рыжие лохмы с чёлкой, меховая накидка из шкуры, пояс с мешочком, бинтованные кисти 4×4×4, зазубренный нож.
+  - **Громила (`goblin_brute.json`):** 1.75 м (25 вокс, ~0.95 героя, 2135 вокс), широкое сутулое тело, кость поперёк головы + красный гребень до лба, жёлто-зелёные глаза, кожаный наплечник с костяным шипом, кулаки 5×4×4, тяжёлая шипастая дубина.
+- **Файлы:** `tools/voxel/enemies.py`, `tools/voxel/export_game.py`, `assets/game/goblin.json`, `assets/game/goblin_brute.json`.
+- **Проверка:** превью Blender `.studioigor/captures/lookdev/goblins_v5.png` и игровой кадр `.studioigor/captures/gym/w9_goblins_v5.png` (новые гоблины-разбойники в бою, анимации и удары штатные).
+- **Что осталось:** `goblin_brute.json` готов к подключению менеджером. Перехожу к W10 (деревья: толще стволы, видимые ветки).
