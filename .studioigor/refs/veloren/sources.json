@@ -1,0 +1,38 @@
+{
+  "title": "",
+  "text": "",
+  "palette": [],
+  "tags": [],
+  "items": [
+    {
+      "file": "youtube-ebec5af3.jpg",
+      "url": "https://i.ytimg.com/vi/IeTpCk0Ib1w/maxresdefault.jpg",
+      "page": "https://www.youtube.com/watch?v=IeTpCk0Ib1w",
+      "title": "video thumbnail",
+      "credit": "YouTube",
+      "license": "© the video author — moodboard only",
+      "api": "youtube",
+      "query": "Veloren trailer 2024",
+      "generated": false,
+      "note": "",
+      "w": 1280,
+      "h": 720,
+      "sha1": "ebec5af3c1973ec922e09486e29c0e168c1347df"
+    },
+    {
+      "file": "youtube-1d1ee359.jpg",
+      "url": "https://i.ytimg.com/vi/eiIuypUoAhc/maxresdefault.jpg",
+      "page": "https://www.youtube.com/watch?v=eiIuypUoAhc",
+      "title": "video thumbnail",
+      "credit": "YouTube",
+      "license": "© the video author — moodboard only",
+      "api": "youtube",
+      "query": "Veloren gameplay 2025",
+      "generated": false,
+      "note": "",
+      "w": 1280,
+      "h": 720,
+      "sha1": "1d1ee359fb71cdc82c2ee1f0c8ec99107ac8946f"
+    }
+  ]
+}

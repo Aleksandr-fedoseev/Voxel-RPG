@@ -189,9 +189,58 @@ def arena_height(x, y):
     return max(2, min(14, round(h)))
 
 
+# Палитра земли (как в Cube World: насыщенно, плавные зоны вместо шума между блоками).
+G_DEEP, G_MID, G_LIGHT, G_DRY = "#3f8f2c", "#5bb337", "#86c941", "#b4c94e"
+TRAMPLED, PATH_C, PATH_EDGE = "#8fae4a", "#c79b62", "#a9a35a"
+SOIL, SOIL_D, ROCK_C = "#8a5b38", "#6e4630", "#7d7a78"
+
+
+def lerp_c(a, b, t):
+    a, b = hx(a), hx(b)
+    t = max(0.0, min(1.0, t))
+    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def ramp(stops, t):
+    """Цвет по шкале [(t, цвет), ...]."""
+    t = max(stops[0][0], min(stops[-1][0], t))
+    for (t0, c0), (t1, c1) in zip(stops, stops[1:]):
+        if t <= t1:
+            return lerp_c(c0, c1, (t - t0) / max(1e-6, t1 - t0))
+    return hx(stops[-1][1])
+
+
+def path_dist(x, y):
+    """Расстояние до извилистой тропы: от края арены (снизу) к центральной поляне."""
+    best = 1e9
+    for i in range(0, 41):
+        t = i / 40
+        py = t * (D / 2 - 4) + 1
+        px = W / 2 + math.sin(t * 3.2 + 0.6) * 9 * (1 - t) + (t ** 2) * 2
+        best = min(best, math.hypot(x - px, y - py))
+    return best
+
+
+def ground_color(x, y, h):
+    """Верх блока: зоны травы (крупный шум), светлее на высоте, вытоптанная поляна, тропа."""
+    zone = vnoise(x / 13, y / 13, 21) * 0.75 + vnoise(x / 5, y / 5, 22) * 0.25
+    c = ramp([(0.15, G_DEEP), (0.45, G_MID), (0.7, G_LIGHT), (0.9, G_DRY)], zone + (h - 4) * 0.035)
+    r = math.hypot(x - W / 2, y - D / 2)
+    worn = max(0.0, 1 - (r - 3.5) / 4.5) * (0.75 + 0.35 * vnoise(x / 2.2, y / 2.2, 4))
+    if worn > 0:
+        c = tuple(round(a + (b - a) * min(1, worn)) for a, b in zip(c, hx(TRAMPLED)))
+    d = path_dist(x, y) + (vnoise(x / 2, y / 2, 9) - 0.5) * 1.4
+    if d < 1.4:
+        c = hx(PATH_C) if r > 5 or d < 0.9 else lerp_c(PATH_C, TRAMPLED, 0.4)
+    elif d < 2.3:
+        c = lerp_c(PATH_EDGE, "#%02x%02x%02x" % c, (d - 1.4) / 0.9)
+    # едва заметная плавная рябь (не случайный шум между соседями)
+    k = 1 + (vnoise(x / 1.7, y / 1.7, 31) - 0.5) * 0.06
+    return tuple(max(0, min(255, round(v * k))) for v in c)
+
+
 def arena():
     hm = [[arena_height(x, y) for x in range(W)] for y in range(D)]
-    rng = random.Random(5)
     vox = {}
     for y in range(D):
         for x in range(W):
@@ -200,17 +249,13 @@ def arena():
                             if 0 <= xx < W and 0 <= yy < D])
             for z in range(max(0, lo - 1), h + 1):
                 if z == h:
-                    n = vnoise(x / 4, y / 4, 11)
-                    c = SA.GRASS_L if n > 0.62 else SA.GRASS
-                    if math.hypot(x - W / 2, y - D / 2) < 7 and vnoise(x / 2.5, y / 2.5, 4) > 0.55:
-                        c = SA.PATH
+                    cc = ground_color(x, y, h)
                 elif z >= h - 2:
-                    c = SA.DIRT
+                    cc = lerp_c(SOIL, SOIL_D, (h - z) / 2)    # слой земли под дёрном
                 else:
-                    c = SA.STONE
-                cc = hx(c)
-                f = 1 + rng.choice((-1, 0, 0, 1)) * 0.05
-                vox[(x, y, z)] = tuple(max(0, min(255, round(v * f))) for v in cc)
+                    cc = lerp_c(ROCK_C, SOIL_D, vnoise(x / 3, z / 2, 17) * 0.5)
+                vox[(x, y, z)] = cc
+    rng = random.Random(5)
     props_models = {"oak": SA.oak(), "pine": SA.pine(), "rock": SA.rock(31), "hut": SA.hut(),
                     "fire": SA.campfire()[0]}
     props = []
@@ -222,7 +267,7 @@ def arena():
         a = rng.uniform(0, math.tau)
         r = rng.uniform(16, 33)
         bx, by = int(W / 2 + math.cos(a) * r), int(D / 2 + math.sin(a) * r)
-        if 1 <= bx < W - 1 and 1 <= by < D - 1:
+        if 1 <= bx < W - 1 and 1 <= by < D - 1 and path_dist(bx, by) > 3:
             props.append({"model": rng.choice(["pine", "pine", "oak", "rock"]), "pos": top(bx, by),
                           "rot": rng.uniform(0, 360)})
     props.append({"model": "hut", "pos": top(W // 2 + 10, D // 2 + 13), "rot": 200})
@@ -231,6 +276,8 @@ def arena():
         a = rng.uniform(0, math.tau)
         r = rng.uniform(8, 14)
         bx, by = int(W / 2 + math.cos(a) * r), int(D / 2 + math.sin(a) * r)
+        if path_dist(bx, by) < 2.5:
+            continue
         props.append({"model": "rock", "pos": top(bx, by), "rot": rng.uniform(0, 360)})
     return {"block": BLOCK, "w": W, "d": D, "heights": [h for row in hm for h in row],
             "voxels": flat_rgb(vox),

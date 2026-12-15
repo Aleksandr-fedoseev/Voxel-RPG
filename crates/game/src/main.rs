@@ -12,12 +12,15 @@ mod fx;
 mod hud;
 mod model;
 mod player;
+mod sky;
 mod tuning;
 
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::pbr::DistanceFog;
 use bevy::post_process::bloom::Bloom;
+use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::prelude::*;
+use bevy::render::view::{ColorGrading, ColorGradingGlobal};
 use bevy::render::view::screenshot::{save_to_disk, Screenshot};
 
 fn main() {
@@ -37,38 +40,64 @@ fn main() {
                     ..default()
                 }),
         )
-        .insert_resource(ClearColor(Color::srgb(0.56, 0.76, 0.93)))
+        .insert_resource(ClearColor(sky::HORIZON))
         .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.75, 0.85, 1.0),
-            brightness: 900.0,
+            color: Color::srgb(0.72, 0.82, 1.0),
+            brightness: 380.0,
             ..default()
         })
-        .add_plugins((tuning::plugin, events::plugin, audio::plugin, fx::plugin, arena::plugin, player::plugin, enemy::plugin, hud::plugin))
+        .add_plugins((tuning::plugin, events::plugin, audio::plugin, sky::plugin, fx::plugin, arena::plugin, player::plugin, enemy::plugin, hud::plugin))
         .add_systems(Startup, setup)
         .add_systems(Update, capture)
         .run();
+}
+
+/// Тонмаппинг: VOXEL_TONEMAP=aces|agx|tony|blender|none — для сравнения кадров.
+fn tonemap() -> Tonemapping {
+    match std::env::var("VOXEL_TONEMAP").as_deref() {
+        Ok("agx") => Tonemapping::AgX,
+        Ok("tony") => Tonemapping::TonyMcMapface,
+        Ok("blender") => Tonemapping::BlenderFilmic,
+        Ok("none") => Tonemapping::None,
+        _ => Tonemapping::AcesFitted,
+    }
 }
 
 fn setup(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
         Transform::from_xyz(0.0, 5.0, -10.0).looking_at(Vec3::ZERO, Vec3::Y),
-        Bloom { intensity: 0.12, ..Bloom::NATURAL },
+        Bloom { intensity: 0.1, ..Bloom::NATURAL },
         DistanceFog {
-            color: Color::srgb(0.62, 0.78, 0.92),
-            falloff: FogFalloff::Linear { start: 22.0, end: 60.0 },
+            color: sky::HORIZON,
+            falloff: FogFalloff::Linear { start: 30.0, end: 110.0 },
+            ..default()
+        },
+        tonemap(),
+        ColorGrading {
+            global: ColorGradingGlobal { post_saturation: 1.12, ..default() },
             ..default()
         },
     ));
     commands.spawn((
         DirectionalLight {
-            color: Color::srgb(1.0, 0.94, 0.84),
-            illuminance: 11_000.0,
+            color: Color::srgb(1.0, 0.95, 0.86),
+            illuminance: 8_500.0,
             shadow_maps_enabled: true,
             ..default()
         },
         Transform::from_xyz(-6.0, 12.0, -8.0).looking_at(Vec3::ZERO, Vec3::Y),
         CascadeShadowConfigBuilder { maximum_distance: 45.0, first_cascade_far_bound: 10.0, ..default() }.build(),
+    ));
+    // подсветка неба с обратной стороны: тени цветные и светлые, как в Cube World, а не чёрные
+    commands.spawn((
+        DirectionalLight {
+            color: Color::srgb(0.62, 0.74, 1.0),
+            illuminance: 2_600.0,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_xyz(6.0, 7.0, 8.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
     if std::env::var("VOXEL_AUTOATTACK").is_ok() {
         commands.insert_resource(player::AutoAttack { every: 0.33, t: 1.2 });

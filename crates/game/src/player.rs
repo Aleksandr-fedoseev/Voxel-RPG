@@ -350,7 +350,13 @@ fn setup(
         commands.insert_resource(AutoSpecial { every: 2.4, t: 1.0, hold: 0.0, hold_time: 0.8 });
     }
     let cam_yaw = std::env::var("VOXEL_CAMYAW").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
-    commands.insert_resource(CamRig { yaw: cam_yaw, pitch: 0.42, dist: tuning.cam_distance, focus: start });
+    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<f32>().ok());
+    commands.insert_resource(CamRig {
+        yaw: cam_yaw,
+        pitch: env("VOXEL_PITCH").unwrap_or(0.42),
+        dist: env("VOXEL_DIST").unwrap_or(tuning.cam_distance),
+        focus: start,
+    });
     if let Ok(mut c) = window.single_mut() {
         c.grab_mode = CursorGrabMode::Locked;
         c.visible = false;
