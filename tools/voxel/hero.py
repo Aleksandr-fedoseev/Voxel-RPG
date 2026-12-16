@@ -454,9 +454,15 @@ def main():
                 P[f"beard/{key}/{b}"] = beard(R, b).flat()
             for wpn in WEAPONS:
                 P[f"weapon/{key}/{wpn}"] = weapon(R, wpn).flat()
+    # размеры тела по расе и полу — игре нужны, чтобы разложить воксели по частям
+    # (как export_game.hero_model): ноги ниже hip, кисти |x| >= c+2 и hz <= z <= hz+3, голова с z0
+    data["dims"] = {f"{r}_{x}": {k: v for k, v in dims(r, x).items() if isinstance(v, int)}
+                    | {"hz": hand_z(dims(r, x))} for r in RACES for x in SEXES}
     os.makedirs(os.path.join(ROOT, "build", "creator"), exist_ok=True)
-    with open(os.path.join(ROOT, "build", "creator", "hero.json"), "w") as f:
-        json.dump(data, f, separators=(",", ":"))
+    for path in (os.path.join(ROOT, "build", "creator", "hero.json"),
+                 os.path.join(ROOT, "assets", "game", "hero_parts.json")):   # редактор и игра
+        with open(path, "w") as f:
+            json.dump(data, f, separators=(",", ":"))
 
     vdir = os.path.join(ROOT, "assets", "vox", "hero")
     os.makedirs(vdir, exist_ok=True)
