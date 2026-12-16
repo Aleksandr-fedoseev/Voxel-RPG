@@ -89,6 +89,7 @@ fn setup(mut commands: Commands) {
             ..default()
         },
         Transform::from_xyz(-6.0, 12.0, -8.0).looking_at(Vec3::ZERO, Vec3::Y),
+        sky::Sun,
     ));
     // подсветка неба с обратной стороны: тени цветные и светлые, как в Cube World, а не чёрные
     commands.spawn((
@@ -99,6 +100,7 @@ fn setup(mut commands: Commands) {
             ..default()
         },
         Transform::from_xyz(6.0, 7.0, 8.0).looking_at(Vec3::ZERO, Vec3::Y),
+        sky::Fill,
     ));
     if std::env::var("VOXEL_AUTOATTACK").is_ok() {
         commands.insert_resource(player::AutoAttack { every: 0.33, t: 1.2 });
