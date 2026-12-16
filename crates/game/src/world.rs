@@ -24,7 +24,8 @@ struct Occluder {
     base: Vec3,
     height: f32,
     radius: f32,
-    faded: bool,
+    /// 0 — обычное, 1 — полупрозрачное (заслоняет героя), 2 — скрыто (камера внутри кроны).
+    state: u8,
 }
 
 /// Размер модели природы (высота и полуширина, м) — для заслонения.
@@ -370,7 +371,7 @@ fn stream(
                 Sway { base: rot, amp, phase: p.pos[0] * 0.37 + p.pos[2] * 0.21 },
             ));
             if let Some(&(h, r)) = st.tall.get(&p.kind) {
-                e.insert(Occluder { base: pos, height: h * p.scale, radius: r * p.scale * 0.8, faded: false });
+                e.insert(Occluder { base: pos, height: h * p.scale, radius: r * p.scale * 0.8, state: 0 });
             }
             if let Some(c) = st.crowns.get(&p.kind) {
                 e.insert(LeafTree { center: pos + rot * c.center * p.scale, radius: c.radius * p.scale, mats: c.mats.clone() });
@@ -453,7 +454,7 @@ fn occlusion(
     st: Res<Streamer>,
     cam: Query<&Transform, (With<Camera3d>, Without<Occluder>)>,
     player: Query<&Transform, (With<crate::player::Player>, Without<Occluder>)>,
-    mut q: Query<(&mut Occluder, &mut MeshMaterial3d<StandardMaterial>)>,
+    mut q: Query<(&mut Occluder, &mut MeshMaterial3d<StandardMaterial>, &mut Visibility)>,
 ) {
     let (Ok(c), Ok(p)) = (cam.single(), player.single()) else { return };
     let a = c.translation;
@@ -462,8 +463,10 @@ fn occlusion(
     let ab = b2 - a2;
     let len2 = ab.length_squared().max(1e-4);
     let reach = a.distance(b) + 12.0;
-    for (mut o, mut mat) in &mut q {
+    for (mut o, mut mat, mut vis) in &mut q {
         let o2 = Vec2::new(o.base.x, o.base.z);
+        // камера внутри кроны — прозрачная крона залила бы весь кадр, прячем дерево целиком
+        let inside = o2.distance(a2) < o.radius * 1.1 && a.y > o.base.y + o.height * 0.3 && a.y < o.base.y + o.height + 0.5;
         let block = if o2.distance_squared(a2) > reach * reach {
             false
         } else {
@@ -472,9 +475,11 @@ fn occlusion(
             let y = a.y + (b.y - a.y) * t;
             (a2 + ab * t).distance(o2) < o.radius && y > o.base.y && y < o.base.y + o.height && t < 0.97
         };
-        if block != o.faded {
-            o.faded = block;
-            mat.0 = if block { st.faded.clone() } else { st.mat.clone() };
+        let state = if inside { 2 } else { u8::from(block) };
+        if state != o.state {
+            o.state = state;
+            mat.0 = if state == 1 { st.faded.clone() } else { st.mat.clone() };
+            *vis = if state == 2 { Visibility::Hidden } else { Visibility::Inherited };
         }
     }
 }
