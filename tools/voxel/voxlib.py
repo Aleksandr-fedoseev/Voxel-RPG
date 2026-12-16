@@ -153,6 +153,57 @@ def write_vox(model, path):
     return len(vox), len(pal)
 
 
+def _str(s):
+    b = s.encode("utf-8")
+    return struct.pack("<i", len(b)) + b
+
+
+def _dict(d):
+    return struct.pack("<i", len(d)) + b"".join(_str(k) + _str(v) for k, v in d.items())
+
+
+def write_vox_parts(parts, path):
+    """Модель из именованных частей -> один .vox со сценой (как сохраняет MagicaVoxel): каждая часть —
+    отдельный объект с именем (_name) и смещением (_t), координаты частей общие. Палитра общая.
+    parts — список (имя, Model). Позиция вокселя в мире = _t + v - size // 2 (соглашение MagicaVoxel)."""
+    allc = {}
+    for _, m in parts:
+        allc.update(m.v)
+    q = 1
+    quant = lambda c: tuple(min(255, (v // q) * q + q // 2) for v in c) if q > 1 else c
+    while len({quant(c) for c in allc.values()}) > 255:
+        q *= 2
+    pal = sorted({quant(c) for c in allc.values()})
+    idx = {c: i + 1 for i, c in enumerate(pal)}
+    body = b""
+    shapes = []
+    for i, (name, m) in enumerate(parts):
+        (x0, y0, z0), (x1, y1, z1) = m.bounds()
+        size = (x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1)
+        if max(size) > 256:
+            raise ValueError(f"{name}: {size} больше 256 по оси")
+        xyzi = struct.pack("<I", len(m.v)) + b"".join(
+            struct.pack("BBBB", x - x0, y - y0, z - z0, idx[quant(c)]) for (x, y, z), c in m.v.items())
+        body += _chunk(b"SIZE", struct.pack("<III", *size)) + _chunk(b"XYZI", xyzi)
+        t = (x0 + size[0] // 2, y0 + size[1] // 2, z0 + size[2] // 2)
+        shapes.append((name, t))
+    # сцена: nTRN(0) -> nGRP(1) -> [nTRN(2+2i, имя, смещение) -> nSHP(3+2i, модель i)]
+    n = len(parts)
+    body += _chunk(b"nTRN", struct.pack("<i", 0) + _dict({}) + struct.pack("<iiii", 1, -1, -1, 1) + _dict({}))
+    body += _chunk(b"nGRP", struct.pack("<i", 1) + _dict({}) + struct.pack("<i", n)
+                   + b"".join(struct.pack("<i", 2 + 2 * i) for i in range(n)))
+    for i, (name, t) in enumerate(shapes):
+        body += _chunk(b"nTRN", struct.pack("<i", 2 + 2 * i) + _dict({"_name": name})
+                       + struct.pack("<iiii", 3 + 2 * i, -1, 0, 1) + _dict({"_t": f"{t[0]} {t[1]} {t[2]}"}))
+        body += _chunk(b"nSHP", struct.pack("<i", 3 + 2 * i) + _dict({}) + struct.pack("<i", 1)
+                       + struct.pack("<i", i) + _dict({}))
+    rgba = b"".join(struct.pack("BBBB", *c, 255) for c in pal) + b"\x00\x00\x00\xff" * (256 - len(pal))
+    body += _chunk(b"RGBA", rgba)
+    with open(path, "wb") as f:
+        f.write(b"VOX " + struct.pack("<I", 150) + _chunk(b"MAIN", b"", body))
+    return len(allc), len(pal)
+
+
 def scene_object(model, scale, pos=(0, 0, 0), rot=0.0, center=True, emit=0.0):
     return {"name": model.name, "scale": scale, "pos": list(pos), "rot": rot,
             "center": center, "emit": emit, "voxels": model.flat()}

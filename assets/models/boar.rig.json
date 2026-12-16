@@ -1,0 +1,60 @@
+{
+ "scale": 0.06,
+ "top": 20,
+ "parts": [
+  {
+   "name": "leg_l",
+   "parent": "root",
+   "pivot": [
+    3.0,
+    -4.5,
+    5
+   ]
+  },
+  {
+   "name": "leg_r",
+   "parent": "root",
+   "pivot": [
+    -2.0,
+    -4.5,
+    5
+   ]
+  },
+  {
+   "name": "leg_bl",
+   "parent": "root",
+   "pivot": [
+    3.0,
+    6.5,
+    5
+   ]
+  },
+  {
+   "name": "leg_br",
+   "parent": "root",
+   "pivot": [
+    -2.0,
+    6.5,
+    5
+   ]
+  },
+  {
+   "name": "torso",
+   "parent": "root",
+   "pivot": [
+    0.5,
+    0.5,
+    5
+   ]
+  },
+  {
+   "name": "head",
+   "parent": "torso",
+   "pivot": [
+    0.5,
+    -8.5,
+    10
+   ]
+  }
+ ]
+}
