@@ -88,6 +88,12 @@ pub struct Player {
     pub swap: f32,
     /// Индекс в tuning.outfits.
     pub outfit: usize,
+    /// Плывёт (глубина больше tuning.swim_depth).
+    pub swimming: bool,
+    /// Ныряет (C в воде): уходит под воду, отпустил — всплывает.
+    pub diving: bool,
+    /// Бежит (Shift).
+    pub sprint: bool,
 }
 
 /// Видимая броня героя: предметы из equipment.json, надетые на части модели.
@@ -344,6 +350,9 @@ fn setup(
                 armed: false,
                 calm: 0.0,
                 swap: 0.0,
+                swimming: false,
+                diving: false,
+                sprint: false,
                 // VOXEL_OUTFIT=<n> — комплект брони для кадров самопроверки
                 outfit: std::env::var("VOXEL_OUTFIT")
                     .ok()
@@ -731,8 +740,8 @@ fn control(
             p.swap = 0.0;
         }
     }
-    // C — следующий комплект брони (пока нет инвентаря)
-    if captured && keys.just_pressed(KeyCode::KeyC) && !tuning.outfits.is_empty() {
+    // B — следующий комплект брони (пока нет инвентаря)
+    if captured && keys.just_pressed(KeyCode::KeyB) && !tuning.outfits.is_empty() {
         p.outfit = (p.outfit + 1) % tuning.outfits.len();
         world_label(&mut commands, &fx, tr.translation + Vec3::Y * 2.4, &tuning.outfits[p.outfit].name,
             Color::srgb(0.8, 0.9, 1.0));
@@ -750,7 +759,13 @@ fn control(
         p.mana = (p.mana + tuning.mana_regen * dt).min(p.max_mana);
     }
 
-    let mut dodge = keys.just_pressed(KeyCode::ShiftLeft);
+    let mut dodge = (keys.just_pressed(KeyCode::AltLeft) || keys.just_pressed(KeyCode::AltRight)) && !p.swimming;
+    // Shift — бег (в воде и в бою — нет)
+    p.sprint = captured && keys.pressed(KeyCode::ShiftLeft) && !p.swimming && input != Vec3::ZERO;
+    if std::env::var("VOXEL_AUTOSPRINT").is_ok() {
+        p.sprint = input != Vec3::ZERO;
+    }
+    p.diving = p.swimming && captured && keys.pressed(KeyCode::KeyC);
     if let Some(a) = auto_dodge.as_mut() {
         a.t -= dt;
         if a.t <= 0.0 {
@@ -771,7 +786,7 @@ fn control(
         events.write(GameEvent::Dodge { pos: tr.translation });
     }
 
-    let mut click = captured && mouse.just_pressed(MouseButton::Left);
+    let mut click = captured && mouse.just_pressed(MouseButton::Left) && !p.swimming;
     if let Some(a) = auto.as_mut() {
         a.t -= dt;
         if a.t <= 0.0 {
@@ -779,7 +794,7 @@ fn control(
             click = true;
         }
     }
-    let mut rmb_down = captured && mouse.just_pressed(MouseButton::Right);
+    let mut rmb_down = captured && mouse.just_pressed(MouseButton::Right) && !p.swimming;
     let mut rmb_held = captured && mouse.pressed(MouseButton::Right);
     if let Some(a) = auto_sp.as_mut() {
         a.t -= dt;
@@ -836,7 +851,14 @@ fn control(
                 start_attack(&mut p, next, &w.attacks[next], cam.yaw);
                 events.write(GameEvent::Swing { attack: next, pos: tr.translation });
             } else {
-                let target = input * tuning.move_speed;
+                let speed = if p.swimming {
+                    tuning.swim_speed
+                } else if p.sprint {
+                    tuning.sprint_speed
+                } else {
+                    tuning.move_speed
+                };
+                let target = input * speed;
                 let cur = Vec3::new(p.vel.x, 0.0, p.vel.z);
                 let k = (tuning.accel * dt / tuning.move_speed.max(0.1)).min(1.0);
                 let nv = cur.lerp(target, k);
@@ -846,8 +868,8 @@ fn control(
                     let want = input.x.atan2(input.z);
                     p.yaw = angle_lerp(p.yaw, want, (14.0 * dt).min(1.0));
                 }
-                if keys.just_pressed(KeyCode::Space) && p.on_ground {
-                    p.vel.y = tuning.jump_vel;
+                if keys.just_pressed(KeyCode::Space) && (p.on_ground || p.swimming) {
+                    p.vel.y = tuning.jump_vel * if p.swimming { 0.75 } else { 1.0 };
                     p.on_ground = false;
                     events.write(GameEvent::Jump { pos: tr.translation });
                 }
@@ -1010,13 +1032,43 @@ fn control(
         }
     }
 
+    // плавание: глубже swim_depth герой держится у поверхности (вода по грудь), оружие — за спину
+    let water = arena.water_level();
+    let depth = water - arena.ground_smooth(tr.translation.x, tr.translation.z, 0.15);
+    let was_swimming = p.swimming;
+    p.swimming = depth > tuning.swim_depth && p.dead <= 0.0;
+    if p.swimming {
+        if !was_swimming {
+            events.write(GameEvent::Land { pos: tr.translation });
+            p.armed = false;
+            p.swap = 0.0;
+            if p.state == PState::Attack || p.state == PState::Special {
+                p.state = PState::Normal;
+            }
+        }
+        let float_y = water - 0.85 + 0.03 * (p.idle_t * 2.2).sin();
+        let bottom = arena.ground(tr.translation.x, tr.translation.z) + 0.15;
+        if p.diving {
+            // ныряет: уходит вниз до дна
+            p.vel.y = if tr.translation.y > bottom { -tuning.dive_speed } else { 0.0 };
+        } else if p.vel.y <= 0.0 || tr.translation.y < float_y {
+            // всплывает плавно из глубины, у поверхности держится
+            let k = if tr.translation.y < float_y - 0.3 { 2.5 } else { 6.0 };
+            p.vel.y = ((float_y - tr.translation.y) * k).min(3.0);
+        }
+    }
+
     // физика: гравитация, земля, препятствия
-    p.vel.y -= tuning.gravity * dt;
+    if !p.swimming || (!p.diving && tr.translation.y > water - 0.6) {
+        p.vel.y -= tuning.gravity * dt;
+    }
     let old = tr.translation;
     let mut np = old + p.vel * dt;
     arena.resolve(&mut np, 0.35);
     let g_new = arena.ground_smooth(np.x, np.z, 0.15);
-    if g_new - old.y > 0.55 {
+    // из воды на берег можно выбраться: ступень до метра
+    let step = if p.swimming { 1.1 } else { 0.55 };
+    if g_new - old.y > step {
         np.x = old.x; // стена выше полублока — не заходим
         np.z = old.z;
     }
@@ -1036,8 +1088,23 @@ fn control(
     tr.translation = np;
     tr.rotation = Quat::from_rotation_y(p.yaw);
 
+    // брызги на воде, пока плывёт
+    if p.swimming && np.y > water - 1.0 {
+        let moving = Vec2::new(p.vel.x, p.vel.z).length() > 0.5;
+        let n = if moving { 2 } else { usize::from(fastrand::f32() < 0.15) };
+        if fastrand::f32() < 0.5 {
+            let fwd = flat_forward(p.yaw);
+            for _ in 0..n {
+                let side = Vec3::new(fastrand::f32() - 0.5, 0.0, fastrand::f32() - 0.5) * 0.6;
+                let at = Vec3::new(np.x, water + 0.02, np.z) + fwd * 0.35 + side;
+                let v = Vec3::new(side.x * 2.0, 1.2 + fastrand::f32() * 1.4, side.z * 2.0) - fwd * 0.6;
+                spawn_cube(&mut commands, &fx, fx.splash.clone(), at, v, 0.06 + fastrand::f32() * 0.04, 0.45, false);
+            }
+        }
+    }
+
     let hspeed = Vec2::new(p.vel.x, p.vel.z).length();
-    p.speed01 = (hspeed / tuning.move_speed).min(1.2);
+    p.speed01 = (hspeed / tuning.move_speed).min(1.5);
     p.phase += hspeed * dt * 1.8; // шаг под длинные ноги v6
     p.idle_t += dt;
 }
@@ -1469,6 +1536,29 @@ fn animate(
         PState::Normal => {}
     }
 
+    // плавание: на ходу тело почти горизонтально (брасс) — руки гребут вперёд-в стороны,
+    // ноги работают; на месте держится вертикально и подгребает
+    if p.swimming && p.state == PState::Normal {
+        let mv = s.min(1.0);
+        let ph = p.idle_t * if mv > 0.2 { 5.5 } else { 3.0 };
+        let stroke = ph.sin();
+        body_rot = Quat::from_rotation_x(0.15 + 0.95 * mv + if p.diving { 0.5 } else { 0.0 });
+        body_off = Vec3::new(0.0, 0.42 * mv + 0.02 * stroke, -0.55 * mv);
+        torso_rot = Quat::IDENTITY;
+        head_rot = Quat::from_rotation_x(-0.85 * mv);
+        lift_l = Vec3::ZERO;
+        lift_r = Vec3::ZERO;
+        let kick = (p.idle_t * 9.0).sin() * (0.25 + 0.35 * mv);
+        leg_l = Quat::from_rotation_x(kick + 0.2 * mv);
+        leg_r = Quat::from_rotation_x(-kick + 0.2 * mv);
+        // кисть описывает круг: вперёд → в сторону → назад к груди
+        let reach = Vec3::new(-0.12 * (ph.cos() * 0.5 + 0.5), 0.06 * ph.cos(), 0.12 + 0.2 * (stroke * 0.5 + 0.5));
+        hand_r_abs = Some(rest_r + reach * (0.5 + mv));
+        hand_l_abs = Some(rest_l + mir(reach, true) * (0.5 + mv));
+        hand_r_rot = Quat::from_rotation_x(-0.6 * mv);
+        hand_l_rot = hand_r_rot;
+    }
+
     // достать/убрать оружие: кисть тянется за плечо (к рукояти за спиной) и возвращается;
     // оружие переходит в руку или за спину в середине движения (control)
     if p.swap > 0.0 && p.state == PState::Normal {
@@ -1590,6 +1680,13 @@ fn camera_follow(
             }
             pos = pos.lerp(cam.focus, 0.18);
         }
+    }
+    // не залезаем в стволы и камни: подтягиваем камеру к герою
+    for _ in 0..16 {
+        if pos.y > cam.focus.y + 2.5 || !arena.inside_obstacle(pos, 0.3) {
+            break;
+        }
+        pos = pos.lerp(cam.focus, 0.15);
     }
     let g = arena.ground(pos.x, pos.z) + 0.35;
     if pos.y < g {

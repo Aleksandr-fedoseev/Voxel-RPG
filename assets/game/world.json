@@ -20,107 +20,19 @@
       ],
       "plan_color": "#8fd14f",
       "flora": [
-        {
-          "kinds": [
-            "oak_1",
-            "oak_2",
-            "oak_3"
-          ],
-          "cell": 24,
-          "chance": 0.35,
-          "scale": [
-            0.85,
-            1.25
-          ],
-          "radius": 0.5
-        },
-        {
-          "kinds": [
-            "birch_1",
-            "birch_2"
-          ],
-          "cell": 28,
-          "chance": 0.15,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "radius": 0.35
-        },
-        {
-          "kinds": [
-            "bush_1",
-            "bush_2",
-            "bush_3"
-          ],
-          "cell": 10,
-          "chance": 0.3,
-          "scale": [
-            0.8,
-            1.3
-          ],
-          "patch": 0.45,
-          "patch_scale": 30
-        },
-        {
-          "kinds": [
-            "grass_1",
-            "grass_2",
-            "grass_3",
-            "grass_4"
-          ],
-          "cell": 3,
-          "chance": 0.4,
-          "scale": [
-            0.8,
-            1.4
-          ],
-          "patch": 0.38,
-          "patch_scale": 22
-        },
-        {
-          "kinds": [
-            "flowers_1",
-            "flowers_2",
-            "flowers_3",
-            "flowers_4"
-          ],
-          "cell": 4,
-          "chance": 0.5,
-          "scale": [
-            0.9,
-            1.3
-          ],
-          "patch": 0.64,
-          "patch_scale": 16,
-          "patch_kind": true
-        },
-        {
-          "kinds": [
-            "rock_1",
-            "rock_2"
-          ],
-          "cell": 30,
-          "chance": 0.25,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "radius": 0.5
-        },
-        {
-          "kinds": [
-            "stump",
-            "log"
-          ],
-          "cell": 45,
-          "chance": 0.2,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "radius": 0.4
-        }
+        {"kinds": ["oak_1", "oak_2", "oak_3"], "cell": 26, "chance": 0.3, "scale": [0.7, 1.7], "scale_bias": 1.6, "radius": 0.5},
+        {"kinds": ["oak_big"], "cell": 90, "chance": 0.35, "scale": [1.1, 1.7], "radius": 0.9},
+        {"kinds": ["birch_1", "birch_2", "birch_3"], "cell": 30, "chance": 0.18, "scale": [0.8, 1.4], "scale_bias": 1.4, "radius": 0.35},
+        {"kinds": ["bush_1", "bush_2", "bush_3", "bush_berry"], "cell": 10, "chance": 0.3, "scale": [0.8, 1.3], "patch": 0.45, "patch_scale": 30},
+        {"kinds": ["grass_1", "grass_2", "grass_3", "grass_4"], "cell": 3, "chance": 0.4, "scale": [0.8, 1.4], "patch": 0.38, "patch_scale": 22},
+        {"kinds": ["grass_tall_1", "grass_tall_2", "grass_tall_3"], "cell": 4, "chance": 0.45, "scale": [0.9, 1.3], "patch": 0.62, "patch_scale": 26},
+        {"kinds": ["flowers_1", "flowers_2", "flowers_3", "flowers_4", "flowers_5", "flowers_6"], "cell": 4, "chance": 0.5, "scale": [0.9, 1.3], "patch": 0.64, "patch_scale": 16, "patch_kind": true},
+        {"kinds": ["haystack"], "cell": 120, "chance": 0.25, "scale": [0.9, 1.1], "radius": 1.0},
+        {"kinds": ["rock_1", "rock_2", "rock_flat_1"], "cell": 30, "chance": 0.25, "scale": [0.9, 1.3], "radius": 0.5},
+        {"kinds": ["stump", "log"], "cell": 45, "chance": 0.2, "scale": [0.9, 1.15], "radius": 0.4},
+        {"kinds": ["reeds_1", "reeds_2", "reeds_3"], "cell": 3, "chance": 0.55, "scale": [0.8, 1.3], "above_sea": [1, 2], "patch": 0.45, "patch_scale": 10},
+        {"kinds": ["lily_1", "lily_2"], "cell": 6, "chance": 0.22, "scale": [0.8, 1.3], "above_sea": [-3, -1], "patch": 0.62, "patch_scale": 9},
+        {"kinds": ["driftwood", "shell_rock"], "cell": 30, "chance": 0.25, "scale": [0.9, 1.1], "above_sea": [1, 2], "radius": 0.4}
       ]
     },
     {
@@ -137,108 +49,19 @@
       ],
       "plan_color": "#2e7d32",
       "flora": [
-        {
-          "kinds": [
-            "pine_1",
-            "pine_2",
-            "pine_1",
-            "pine_2",
-            "oak_1",
-            "oak_2",
-            "oak_3"
-          ],
-          "cell": 7,
-          "chance": 0.55,
-          "scale": [
-            0.85,
-            1.3
-          ],
-          "radius": 0.45
-        },
-        {
-          "kinds": [
-            "birch_1",
-            "birch_2"
-          ],
-          "cell": 16,
-          "chance": 0.2,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "radius": 0.35
-        },
-        {
-          "kinds": [
-            "bush_1",
-            "bush_2",
-            "bush_3"
-          ],
-          "cell": 7,
-          "chance": 0.35,
-          "scale": [
-            0.8,
-            1.3
-          ]
-        },
-        {
-          "kinds": [
-            "grass_1",
-            "grass_2",
-            "grass_3",
-            "grass_4"
-          ],
-          "cell": 4,
-          "chance": 0.3,
-          "scale": [
-            0.9,
-            1.5
-          ],
-          "patch": 0.45,
-          "patch_scale": 18
-        },
-        {
-          "kinds": [
-            "flowers_2",
-            "flowers_3"
-          ],
-          "cell": 8,
-          "chance": 0.25,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "patch": 0.7,
-          "patch_scale": 14,
-          "patch_kind": true
-        },
-        {
-          "kinds": [
-            "log",
-            "stump"
-          ],
-          "cell": 18,
-          "chance": 0.3,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "radius": 0.45
-        },
-        {
-          "kinds": [
-            "rock_1",
-            "rock_2",
-            "rock_3"
-          ],
-          "cell": 22,
-          "chance": 0.3,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "radius": 0.6
-        }
+        {"kinds": ["pine_1", "pine_2", "oak_1", "oak_2", "oak_3"], "cell": 10, "chance": 0.5, "scale": [0.7, 1.6], "scale_bias": 1.5, "radius": 0.45, "patch": 0.3, "patch_scale": 36},
+        {"kinds": ["oak_big", "pine_old"], "cell": 34, "chance": 0.45, "scale": [1.1, 1.9], "radius": 0.9, "patch": 0.2, "patch_scale": 36},
+        {"kinds": ["birch_1", "birch_2", "birch_3"], "cell": 18, "chance": 0.2, "scale": [0.8, 1.4], "scale_bias": 1.4, "radius": 0.35},
+        {"kinds": ["bush_1", "bush_2", "bush_3", "bush_berry"], "cell": 8, "chance": 0.3, "scale": [0.8, 1.3]},
+        {"kinds": ["fern_1", "fern_2", "fern_3"], "cell": 5, "chance": 0.4, "scale": [0.8, 1.4], "patch": 0.4, "patch_scale": 20},
+        {"kinds": ["grass_1", "grass_2", "grass_3", "grass_4"], "cell": 4, "chance": 0.3, "scale": [0.9, 1.5], "patch": 0.45, "patch_scale": 18},
+        {"kinds": ["mushroom_1", "mushroom_2", "mushroom_3", "mushroom_4"], "cell": 14, "chance": 0.3, "scale": [0.8, 1.3], "patch": 0.5, "patch_scale": 12},
+        {"kinds": ["flowers_2", "flowers_3", "flowers_5"], "cell": 8, "chance": 0.25, "scale": [0.9, 1.15], "patch": 0.7, "patch_scale": 14, "patch_kind": true},
+        {"kinds": ["log_moss", "stump_moss", "log", "stump"], "cell": 18, "chance": 0.3, "scale": [0.9, 1.2], "radius": 0.45},
+        {"kinds": ["rock_1", "rock_2", "rock_3"], "cell": 22, "chance": 0.3, "scale": [0.9, 1.3], "radius": 0.6},
+        {"kinds": ["reeds_1", "reeds_2", "reeds_3"], "cell": 3, "chance": 0.55, "scale": [0.8, 1.3], "above_sea": [1, 2], "patch": 0.45, "patch_scale": 10},
+        {"kinds": ["lily_1", "lily_2"], "cell": 6, "chance": 0.22, "scale": [0.8, 1.3], "above_sea": [-3, -1], "patch": 0.62, "patch_scale": 9},
+        {"kinds": ["driftwood", "shell_rock"], "cell": 30, "chance": 0.25, "scale": [0.9, 1.1], "above_sea": [1, 2], "radius": 0.4}
       ]
     },
     {
@@ -256,76 +79,16 @@
       "ridge": 0.3,
       "plan_color": "#c0ca33",
       "flora": [
-        {
-          "kinds": [
-            "birch_1",
-            "birch_2"
-          ],
-          "cell": 18,
-          "chance": 0.3,
-          "scale": [
-            0.85,
-            1.2
-          ],
-          "radius": 0.35
-        },
-        {
-          "kinds": [
-            "bush_1",
-            "bush_2",
-            "bush_3"
-          ],
-          "cell": 12,
-          "chance": 0.3,
-          "scale": [
-            0.8,
-            1.2
-          ]
-        },
-        {
-          "kinds": [
-            "grass_1",
-            "grass_2",
-            "grass_3",
-            "grass_4"
-          ],
-          "cell": 4,
-          "chance": 0.3,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "patch": 0.35,
-          "patch_scale": 20
-        },
-        {
-          "kinds": [
-            "flowers_1",
-            "flowers_4"
-          ],
-          "cell": 7,
-          "chance": 0.35,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "patch": 0.68,
-          "patch_scale": 14,
-          "patch_kind": true
-        },
-        {
-          "kinds": [
-            "rock_2",
-            "rock_3"
-          ],
-          "cell": 14,
-          "chance": 0.4,
-          "scale": [
-            0.9,
-            1.5
-          ],
-          "radius": 0.7
-        }
+        {"kinds": ["birch_1", "birch_2", "birch_3"], "cell": 18, "chance": 0.3, "scale": [0.75, 1.5], "scale_bias": 1.4, "radius": 0.35, "patch": 0.25, "patch_scale": 40},
+        {"kinds": ["oak_1", "oak_2"], "cell": 40, "chance": 0.25, "scale": [0.8, 1.5], "radius": 0.5},
+        {"kinds": ["bush_1", "bush_dry_1", "bush_dry_2", "bush_berry"], "cell": 12, "chance": 0.3, "scale": [0.8, 1.2]},
+        {"kinds": ["grass_1", "grass_2", "grass_3", "grass_4", "grass_dry_1", "grass_dry_2"], "cell": 4, "chance": 0.3, "scale": [0.9, 1.2], "patch": 0.35, "patch_scale": 20},
+        {"kinds": ["flowers_1", "flowers_4", "flowers_6"], "cell": 7, "chance": 0.35, "scale": [0.9, 1.15], "patch": 0.68, "patch_scale": 14, "patch_kind": true},
+        {"kinds": ["rock_2", "rock_3", "rock_flat_1", "rock_flat_2"], "cell": 14, "chance": 0.4, "scale": [0.9, 1.6], "scale_bias": 1.5, "radius": 0.7},
+        {"kinds": ["haystack"], "cell": 110, "chance": 0.2, "scale": [0.9, 1.1], "radius": 1.0},
+        {"kinds": ["reeds_1", "reeds_2", "reeds_3"], "cell": 3, "chance": 0.55, "scale": [0.8, 1.3], "above_sea": [1, 2], "patch": 0.45, "patch_scale": 10},
+        {"kinds": ["lily_1", "lily_2"], "cell": 6, "chance": 0.22, "scale": [0.8, 1.3], "above_sea": [-3, -1], "patch": 0.62, "patch_scale": 9},
+        {"kinds": ["driftwood", "shell_rock"], "cell": 30, "chance": 0.25, "scale": [0.9, 1.1], "above_sea": [1, 2], "radius": 0.4}
       ],
       "terrace": 4,
       "outcrops": 0.7,
@@ -346,62 +109,12 @@
       ],
       "plan_color": "#8d6e63",
       "flora": [
-        {
-          "kinds": [
-            "pine_1",
-            "pine_2"
-          ],
-          "cell": 12,
-          "chance": 0.35,
-          "scale": [
-            0.8,
-            1.2
-          ],
-          "radius": 0.45
-        },
-        {
-          "kinds": [
-            "rock_1",
-            "rock_2",
-            "rock_3"
-          ],
-          "cell": 10,
-          "chance": 0.45,
-          "scale": [
-            0.9,
-            1.7
-          ],
-          "radius": 0.7
-        },
-        {
-          "kinds": [
-            "grass_1",
-            "grass_2",
-            "grass_3",
-            "grass_4"
-          ],
-          "cell": 5,
-          "chance": 0.25,
-          "scale": [
-            0.9,
-            1.15
-          ],
-          "patch": 0.4,
-          "patch_scale": 15
-        },
-        {
-          "kinds": [
-            "bush_1",
-            "bush_2",
-            "bush_3"
-          ],
-          "cell": 16,
-          "chance": 0.15,
-          "scale": [
-            0.9,
-            1.15
-          ]
-        }
+        {"kinds": ["pine_1", "pine_2", "pine_snow_1", "pine_snow_2"], "cell": 12, "chance": 0.35, "scale": [0.7, 1.5], "scale_bias": 1.4, "radius": 0.45, "patch": 0.25, "patch_scale": 30},
+        {"kinds": ["pine_old"], "cell": 50, "chance": 0.3, "scale": [1.0, 1.6], "radius": 0.8},
+        {"kinds": ["rock_1", "rock_2", "rock_3", "boulder_snow_1", "boulder_snow_2"], "cell": 10, "chance": 0.45, "scale": [0.9, 1.9], "scale_bias": 1.6, "radius": 0.7},
+        {"kinds": ["grass_alpine_1", "grass_alpine_2"], "cell": 5, "chance": 0.3, "scale": [0.9, 1.15], "patch": 0.4, "patch_scale": 15},
+        {"kinds": ["bush_dry_1", "bush_1"], "cell": 16, "chance": 0.15, "scale": [0.9, 1.15]},
+        {"kinds": ["crystal_1", "crystal_2"], "cell": 70, "chance": 0.2, "scale": [0.9, 1.3], "radius": 0.5}
       ],
       "outcrops": 0.64
     }
@@ -451,6 +164,11 @@
   ],
   "leaves": {
     "_": "падающая листва дубов и берёз: листьев в секунду вокруг героя, предел, радиус (м), скорость падения и сноса ветром (м/с), сколько лежит на земле (с)",
-    "rate": 7.0, "max": 90, "radius": 22.0, "fall": 0.55, "drift": 0.5, "rest": 3.5
+    "rate": 7.0,
+    "max": 90,
+    "radius": 22.0,
+    "fall": 0.55,
+    "drift": 0.5,
+    "rest": 3.5
   }
 }

@@ -176,6 +176,12 @@ pub struct Tuning {
     pub crit_mult: f32,
     pub trail_life: f32,
     pub hero_mana: f32,
+    /// Плавание: глубина, с которой герой плывёт (м), скорость в воде (м/с).
+    pub swim_depth: f32,
+    /// Бег на Shift (м/с) и скорость погружения при нырянии на C (м/с).
+    pub sprint_speed: f32,
+    pub dive_speed: f32,
+    pub swim_speed: f32,
     /// Через сколько секунд без боя герой сам убирает оружие за спину.
     pub sheathe_after: f32,
     pub mana_regen: f32,

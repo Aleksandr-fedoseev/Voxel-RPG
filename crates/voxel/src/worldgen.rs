@@ -95,6 +95,13 @@ pub struct FloraCfg {
     /// Разброс размера [мин, макс].
     #[serde(default = "unit_scale")]
     pub scale: [f32; 2],
+    /// Перекос размера: >1 — чаще мелкие, крупные редко (t = hash^bias).
+    #[serde(default = "one")]
+    pub scale_bias: f32,
+    /// Высота над уровнем воды [мин, макс], блоки: берег (1…3), вода (<0 — модель на поверхности).
+    /// Без него — только суша выше берега.
+    #[serde(default)]
+    pub above_sea: Option<[i32; 2]>,
 }
 
 fn unit_scale() -> [f32; 2] {
@@ -528,10 +535,16 @@ impl Generator {
                             continue; // ручные места расставляются вручную
                         }
                         let h = self.height(bx, bz);
+                        let sea = self.cfg.sea_level;
                         let rocky = f.radius > 0.0 && f.kinds.iter().all(|k| k.starts_with("rock") || k.starts_with("boulder"));
-                        if h <= self.cfg.sea_level + 1
+                        let level_ok = match f.above_sea {
+                            Some([lo, hi]) => (lo..=hi).contains(&(h - sea)),
+                            None => h > sea + 1,
+                        };
+                        let on_water = h <= sea;
+                        if !level_ok
                             || h >= self.cfg.snow_line
-                            || (!rocky && (self.slope(bx, bz, h) >= self.cfg.cliff || self.outcrop(bx, bz)))
+                            || (!rocky && !on_water && (self.slope(bx, bz, h) >= self.cfg.cliff || self.outcrop(bx, bz)))
                         {
                             continue;
                         }
@@ -544,10 +557,12 @@ impl Generator {
                             hash2(cx, cz, salt ^ 4)
                         };
                         let kind = &f.kinds[(pick * f.kinds.len() as f32) as usize % f.kinds.len()];
-                        let sc = f.scale[0] + (f.scale[1] - f.scale[0]) * hash2(cx, cz, salt ^ 6);
+                        let sc = f.scale[0] + (f.scale[1] - f.scale[0]) * hash2(cx, cz, salt ^ 6).powf(f.scale_bias);
+                        // на воде модель лежит на поверхности (кувшинки), на суше — на земле
+                        let y = if on_water { (sea + 1) as f32 * bs - 0.1 } else { (h + 1) as f32 * bs };
                         out.push(Prop {
                             kind: kind.clone(),
-                            pos: [(bx as f32 + 0.5) * bs, (h + 1) as f32 * bs, (bz as f32 + 0.5) * bs],
+                            pos: [(bx as f32 + 0.5) * bs, y, (bz as f32 + 0.5) * bs],
                             rot: hash2(cx, cz, salt ^ 5) * 360.0,
                             radius: f.radius * sc,
                             scale: sc,

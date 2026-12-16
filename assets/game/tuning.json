@@ -17,6 +17,7 @@
   "trail_life": 0.18,
   "hero_mana": 100,
   "sheathe_after": 5.0,
+  "swim_depth": 0.95, "swim_speed": 3.0, "sprint_speed": 9.0, "dive_speed": 2.2,
   "outfits": [
     { "name": "Без брони", "items": [] },
     { "name": "Кожаная броня", "items": ["helm_leather", "pauldrons_leather", "chest_leather"] },

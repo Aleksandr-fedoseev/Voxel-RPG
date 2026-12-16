@@ -15,7 +15,30 @@ use voxel::{build_chunk, build_water, column_range, ChunkPos, Generator, MeshDat
 use crate::model::{build_mesh, load_json, vox_material};
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(PreStartup, setup).add_systems(Update, (stream, sway));
+    app.add_systems(PreStartup, setup).add_systems(Update, (stream, sway, occlusion));
+}
+
+/// Дерево, которое может заслонить героя от камеры: вертикальный цилиндр (основание, высота, радиус).
+#[derive(Component)]
+struct Occluder {
+    base: Vec3,
+    height: f32,
+    radius: f32,
+    faded: bool,
+}
+
+/// Размер модели природы (высота и полуширина, м) — для заслонения.
+fn model_size(v: &[i32], scale: f32) -> (f32, f32) {
+    let (mut x0, mut x1, mut y0, mut y1, mut z0, mut z1) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+    for c in v.chunks_exact(6) {
+        x0 = x0.min(c[0]);
+        x1 = x1.max(c[0]);
+        y0 = y0.min(c[1]);
+        y1 = y1.max(c[1]);
+        z0 = z0.min(c[2]);
+        z1 = z1.max(c[2]);
+    }
+    ((z1 - z0 + 1) as f32 * scale, (x1 - x0 + 1).max(y1 - y0 + 1) as f32 * scale * 0.5)
 }
 
 /// Мир для физики и спавна: высота земли и препятствия (деревья, камни, хижина).
@@ -66,6 +89,23 @@ impl Terrain {
                 }
             }
         }
+    }
+
+    /// Высота поверхности воды (моря, озёр и реки — уровень один).
+    pub fn water_level(&self) -> f32 {
+        (self.wgen.cfg.sea_level + 1) as f32 * self.block - 0.12
+    }
+
+    /// Точка внутри препятствия (ствол, камень) с запасом pad — для камеры.
+    pub fn inside_obstacle(&self, p: Vec3, pad: f32) -> bool {
+        let (cx, cz) = self.col_of(p.x, p.z);
+        (-1..=1).any(|dz| {
+            (-1..=1).any(|dx| {
+                self.obstacles.get(&(cx + dx, cz + dz)).is_some_and(|list| {
+                    list.iter().any(|(c, r)| Vec2::new(p.x, p.z).distance(*c) < r + pad)
+                })
+            })
+        })
     }
 
     fn add_obstacle(&mut self, at: Vec2, r: f32) {
@@ -178,6 +218,10 @@ struct Streamer {
     water: Handle<StandardMaterial>,
     props: HashMap<String, Handle<Mesh>>,
     crowns: HashMap<String, Crown>,
+    /// Высокие модели (деревья): высота и полуширина — заслоняют героя, их делаем прозрачными.
+    tall: HashMap<String, (f32, f32)>,
+    /// Полупрозрачный вариант материала природы — для деревьев между камерой и героем.
+    faded: Handle<StandardMaterial>,
     loaded: HashMap<(i32, i32), Column>,
     tasks: Vec<((i32, i32), Task<ColumnBuild>)>,
     view: i32,
@@ -198,9 +242,17 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         reflectance: 0.6,
         ..default()
     });
+    let faded = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 1.0, 1.0, 0.28),
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.88,
+        reflectance: 0.15,
+        ..default()
+    });
     let pf: PropFile = load_json("arena.json");
     let mut props = HashMap::new();
     let mut crowns = HashMap::new();
+    let mut tall = HashMap::new();
     for (name, v) in &pf.models {
         props.insert(name.clone(), meshes.add(prop_mesh(v, pf.prop_scale)));
     }
@@ -208,6 +260,10 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         let nf: NatureFile = load_json("nature.json");
         for (name, v) in &nf.models {
             props.insert(name.clone(), meshes.add(prop_mesh(v, nf.scale)));
+            let size = model_size(v, nf.scale);
+            if size.0 > 3.0 {
+                tall.insert(name.clone(), size);
+            }
             if name.starts_with("oak") || name.starts_with("birch") {
                 if let Some(c) = crown_of(v, nf.scale, &mut materials) {
                     crowns.insert(name.clone(), c);
@@ -234,7 +290,7 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         }
     }
     commands.insert_resource(terrain);
-    commands.insert_resource(Streamer { mat, water, props, crowns, loaded: HashMap::new(), tasks: Vec::new(), view });
+    commands.insert_resource(Streamer { mat, water, props, crowns, tall, faded, loaded: HashMap::new(), tasks: Vec::new(), view });
 }
 
 /// Меш модели природы: основание по центру, низ — на земле.
@@ -313,6 +369,9 @@ fn stream(
                 Transform::from_translation(pos).with_rotation(rot).with_scale(Vec3::splat(p.scale)),
                 Sway { base: rot, amp, phase: p.pos[0] * 0.37 + p.pos[2] * 0.21 },
             ));
+            if let Some(&(h, r)) = st.tall.get(&p.kind) {
+                e.insert(Occluder { base: pos, height: h * p.scale, radius: r * p.scale * 0.8, faded: false });
+            }
             if let Some(c) = st.crowns.get(&p.kind) {
                 e.insert(LeafTree { center: pos + rot * c.center * p.scale, radius: c.radius * p.scale, mats: c.mats.clone() });
             }
@@ -387,3 +446,36 @@ fn sway(time: Res<Time>, cam: Query<&Transform, (With<Camera3d>, Without<Sway>)>
         tr.rotation = Quat::from_rotation_x(a) * Quat::from_rotation_z(a * 0.4) * s.base;
     }
 }
+
+/// Деревья между камерой и героем становятся полупрозрачными (как в Cube World), чтобы в лесу было
+/// видно героя; возвращаются, когда перестают заслонять.
+fn occlusion(
+    st: Res<Streamer>,
+    cam: Query<&Transform, (With<Camera3d>, Without<Occluder>)>,
+    player: Query<&Transform, (With<crate::player::Player>, Without<Occluder>)>,
+    mut q: Query<(&mut Occluder, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    let (Ok(c), Ok(p)) = (cam.single(), player.single()) else { return };
+    let a = c.translation;
+    let b = p.translation + Vec3::Y * 0.9;
+    let (a2, b2) = (Vec2::new(a.x, a.z), Vec2::new(b.x, b.z));
+    let ab = b2 - a2;
+    let len2 = ab.length_squared().max(1e-4);
+    let reach = a.distance(b) + 12.0;
+    for (mut o, mut mat) in &mut q {
+        let o2 = Vec2::new(o.base.x, o.base.z);
+        let block = if o2.distance_squared(a2) > reach * reach {
+            false
+        } else {
+            // ближайшая к оси дерева точка отрезка камера→герой (в плане) и её высота
+            let t = ((o2 - a2).dot(ab) / len2).clamp(0.0, 1.0);
+            let y = a.y + (b.y - a.y) * t;
+            (a2 + ab * t).distance(o2) < o.radius && y > o.base.y && y < o.base.y + o.height && t < 0.97
+        };
+        if block != o.faded {
+            o.faded = block;
+            mat.0 = if block { st.faded.clone() } else { st.mat.clone() };
+        }
+    }
+}
+

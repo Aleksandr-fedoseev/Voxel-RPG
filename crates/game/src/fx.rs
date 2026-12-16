@@ -43,6 +43,8 @@ pub struct FxAssets {
     pub font_bold: Handle<Font>,
     mats: HashMap<[u8; 3], Handle<StandardMaterial>>,
     pub spark: Handle<StandardMaterial>,
+    /// Брызги воды (плавание).
+    pub splash: Handle<StandardMaterial>,
 }
 
 impl FxAssets {
@@ -85,6 +87,12 @@ fn setup(
         unlit: true,
         ..default()
     });
+    let splash = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.85, 0.95, 1.0, 0.85),
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.2,
+        ..default()
+    });
     let ring_mat = materials.add(StandardMaterial {
         base_color: Color::LinearRgba(LinearRgba::new(2.5, 2.2, 1.6, 0.8)),
         unlit: true,
@@ -101,6 +109,7 @@ fn setup(
         font_bold: assets.load("fonts/Rubik-ExtraBold.ttf"),
         mats: HashMap::new(),
         spark,
+        splash,
     });
     // шлейф клинка: лента по последним положениям основания и острия
     let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
