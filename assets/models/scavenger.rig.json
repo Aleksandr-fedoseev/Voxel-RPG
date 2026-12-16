@@ -1,13 +1,13 @@
 {
  "scale": 0.06,
- "top": 34,
+ "top": 32,
  "parts": [
   {
    "name": "leg_l",
    "parent": "root",
    "pivot": [
     3.5,
-    0.5,
+    1.5,
     11
    ]
   },
@@ -16,7 +16,7 @@
    "parent": "root",
    "pivot": [
     -2.5,
-    0.5,
+    1.5,
     11
    ]
   },
@@ -25,7 +25,7 @@
    "parent": "root",
    "pivot": [
     0.5,
-    0.5,
+    1.5,
     11
    ]
   },
@@ -33,7 +33,7 @@
    "name": "hand_l",
    "parent": "torso",
    "pivot": [
-    5.5,
+    6.5,
     -1.5,
     17
    ]
@@ -42,7 +42,7 @@
    "name": "hand_r",
    "parent": "torso",
    "pivot": [
-    -4.5,
+    -5.5,
     -1.5,
     17
    ]
